@@ -1,0 +1,10 @@
+{
+ "id": "40",
+ "reader": "orchestrator check after the round cap (r2: 2 blocking, 7 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "Step 1 lists the full Contracts signature of every stub, so the tests that pass mutant, ev_min or storage fail by value (FAILED 11), not by TypeError",
+  "the cube: messages quoted in the ticket were compared by prefix with the string literals of the merged src/renderer/post/cube_lut.h"
+ ],
+ "verdict": "pass"
+}

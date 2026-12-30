@@ -1,0 +1,14 @@
+{
+ "id": "20",
+ "reader": "orchestrator check after the round cap (r2: 3 blocking, 6 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "ideal() takes scale_height (default 1080) separate from the image size; the 64x64 and 128x64 tests and the DOF-7 scene state the 1080 scale, and misclassified_width asserts L > 0",
+  "the dof5_model script is an appendix of the ticket; Step 5's rehearsal replaces its numbers",
+  "rehearse is bounded at 600 s (R10) from a measured 25.75 s call times seven times three"
+ ],
+ "followups": [
+  "ticket 27: call ref.ideal(layers, lens, n) with the default scale_height; evaluate_coc_temporal inherits assert L > 0 (to be applied in 27's cold read)"
+ ],
+ "verdict": "pass"
+}

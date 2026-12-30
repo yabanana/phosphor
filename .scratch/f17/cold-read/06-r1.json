@@ -1,0 +1,215 @@
+{
+ "id": "06",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tests/f17/06.cmake",
+  "tests/f17/test_post_chain_math.cpp",
+  "tests/f17/test_post_chain_rules.cpp",
+  "tests/f17/msl/06_post_chain_math.metal",
+  "src/renderer/post/post_chain_math.h",
+  "src/renderer/post/post_chain_rules.h"
+ ],
+ "q2_first_red_test": "Step 1: 06.cmake with f17_add_doctest(06 test_post_chain_math.cpp test_post_chain_rules.cpp), the two headers with every constant/enum/struct and stub functions, and the 17 doctest cases (13 rules + 4 maths). Against the stubs 'F17 06: every effect off gives the inactive plan' is the only one that passes (the stub plan is PostChainPlan{}); the other 16 fail because stubs return radiance unchanged / false / PostChainPlan{} / POST_STAGE_COUNT / {None,0} / slot 0 / no pass / PostChainBlocks{}. Expected line: test cases: 17 | 1 passed | 16 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests (red)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"",
+   "prints": "[doctest] test cases: 17 | 1 passed | 16 failed"
+  },
+  {
+   "step": "Step 2 — Chain maths",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"; ctest -R f17_06_msl_math",
+   "prints": "test cases: 17 | 5 passed | 12 failed; f17_06_msl_math Passed (no command line stated for the ctest run beyond the ctest name)"
+  },
+  {
+   "step": "Step 3 — The plan",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"",
+   "prints": "test cases: 17 | 14 passed | 3 failed"
+  },
+  {
+   "step": "Step 4 — Capture points",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"",
+   "prints": "test cases: 17 | 15 passed | 2 failed"
+  },
+  {
+   "step": "Step 5 — The pre-exposure pass declaration",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"",
+   "prints": "test cases: 17 | 16 passed | 1 failed"
+  },
+  {
+   "step": "Step 6 — Parameter blocks",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 06:*\"; build/f16-writer/tests/phosphor_tests",
+   "prints": "test cases: 17 | 17 passed | 0 failed; whole suite 0 failed"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest -R 'f17_06_(doctest|msl_math)' (names only; the build directory for ctest is not stated)",
+   "prints": "both Passed"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Mutant that survives: test 'a NaN channel is written as 0' with mutant 'remove the postIsNaN test: a NaN channel stays NaN (value == 0 fails)'. In C++ POST_CLAMP is std::fmin(std::fmax(x, lo), hi) (src/renderer/post/post_prelude.h); std::fmax(NaN, 0.0f) returns 0.0f, so without the postIsNaN branch the NaN input still comes out as 0 and the test (value.x == 0.0f) PASSES. The mutant is not killed in C++ (only fast-math MSL would differ). The NaN step must not rely on POST_CLAMP, or the test must be shown to fail another way."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "the NaN test comes first: a clamp of a NaN is undefined under fast math / mutant: remove the postIsNaN test: a NaN channel stays NaN",
+   "reading_a": "In C++ the NaN becomes 0 anyway through std::fmax, so the test cannot kill the mutant; I would add an explicit check or accept a surviving mutant.",
+   "reading_b": "Write the clamp by hand (v < lo ? lo : v > hi ? hi : v) in C++ so that the missing test leaves NaN; but POST_CLAMP is the stated spelling."
+  },
+  {
+   "quote": "For each argv of this list, parse with the real parseLaunchOptions (bench count 8)",
+   "reading_a": "Pass exactly the listed words as argv (argv[0] would then be '--grain', ignored by the parser, and the option is lost).",
+   "reading_b": "Prepend a program name like tests/f17/test_f17_options.cpp does (args.insert(begin, \"phosphor\")); I choose B, but the ticket does not say it."
+  },
+  {
+   "quote": "the eight rows of the table",
+   "reading_a": "the table has 7 data rows plus 'any other' (8 rows, the 26,27 row covers two signals).",
+   "reading_b": "the eight signals 21..28 each checked (the row 26, 27 counts as two)."
+  },
+  {
+   "quote": "Floats compare with a relative tolerance of 1e-5",
+   "reading_a": "relative to the expected value for every float, including expected 0 (pad, bloom.dirtIntensity 0, lutEnabled): a relative tolerance on 0 means exact equality.",
+   "reading_b": "use abs(a-b) <= 1e-5*max(1,abs(b)) (doctest::Approx style) for all; exact fields (ints, jitter) compared with =="
+  },
+  {
+   "quote": "exposure ← f.exposure ... flags ← POST_CHAIN_FLAG_PRE_EXPOSED",
+   "reading_a": "the flag is always set by fillPostChainBlocks even when f.exposure is 0 (CPU does not know it, 'chain.exposure 0 = not known').",
+   "reading_b": "the flag is set only when f.exposure is known (non-zero)."
+  },
+  {
+   "quote": "\"Post unit exposure\" holds 1.0",
+   "reading_a": "the declaration alone (this ticket) is enough; the kernel of ticket 07a writes 1.0.",
+   "reading_b": "something in 06 must also guarantee the 1.0 (a constant or a test); none is listed."
+  },
+  {
+   "quote": "post_chain_rules.h Includes ... (list) / std::min, std::max, std::ceil, std::tan, std::array, std::string",
+   "reading_a": "the listed includes suffice (the standard headers arrive transitively).",
+   "reading_b": "add <algorithm>, <array>, <cmath> myself; the list does not name them."
+  },
+  {
+   "quote": "test cases: 17 | 1 passed | 16 failed (the whole `{TESTS}` reports 0 failed)",
+   "reading_a": "{TESTS} is build/f16-writer/tests/phosphor_tests as conventions say.",
+   "reading_b": "the ctest f17_06_msl_math is only configured on Apple with xcrun; on any other host Step 2's second green cannot be shown; the ticket does not say what to report."
+  }
+ ],
+ "q6_not_doing": [
+  "No Metal object, pipeline, argument table, dispatch or shaders/post_chain.metal (ticket 07a).",
+  "No PostStage interface, no 'Post debug view' pass (tickets 07, 45).",
+  "No fused display pass or stage passes; no per-effect parameter blocks (rule R2).",
+  "No edit of post_common_math.h, post_prelude.h, post_chain_layout.h, post_settings.h, f17_names.h, launch_options_f17.h.",
+  "No insertion into the frame graph, graph key or capture wiring (ticket 07b); no write of 'Post unit exposure' = 1.0 contents.",
+  "No roadmap tick, no commit batching beyond one commit per verified step."
+ ],
+ "q7_stops": [
+  "post_prelude.h has no POST_CLAMP, post_common_math.h no postIsNaN, post_f3 no + with a scalar.",
+  "A block of post_chain_layout.h lacks a field named in the section B table.",
+  "The NaN case passes only with v != v, or the NaN mutant is not killed (see q4).",
+  "The Metal compiler rejects post_chain_layout.h or post_chain_math.h.",
+  "The agreement case 13 fails for an argv with correct code (f17ChainRequested differs from section B).",
+  "f17::capture ids differ from 21..28.",
+  "rg::PassBuilder::createTexture or RenderGraph::importTexture takes other arguments than quoted.",
+  "A case 12 value differs from the quoted python output beyond the tolerance."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The six files equal the six files of owns (answer key).",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the red run reports 17 | 1 passed | 16 failed and only the inactive-plan case passes against the stubs.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "Every step's command and count matches the key; the build directory is the writer build of conventions.md 'Resolved values' (build/f16-writer). Counts unchanged by this round's edits (no case added or removed).",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Confirmed: POST_CLAMP in C++ is std::fmin(std::fmax(x, lo), hi) (src/renderer/post/post_prelude.h) and IEEE fmax returns the non-NaN operand, so the named mutant (remove postIsNaN) survives the C++ case. Model with IEEE fmax/fmin: no input of radiance {NaN, -NaN, +-inf, 0, 1} x exposure {0, 0.25, NaN, +inf} x offset {0, 1/255} differs without the branch (prints True); no input choice can make the branch observable in C++. On MSL metal::clamp(float) is __metal_clamp(x, minval, maxval, __METAL_FAST_MATH__) in every math mode (toolchain include/metal/metal_common) and the library is built with fast math (ticket 05), so the branch is the only defined NaN handling there and stays.",
+   "fix": "Section A step 3 gains the paragraph 'In C++ the NaN test is redundant ...' with the python3 -I model and its output '[[0.0, 1.0, 2.0], [0.0, 1.0, 2.0], [nan, 1.0, 2.0], [65504.0, 1.0, 2.0]] True' and the MSL source; the JSON mutant becomes 'write a NaN channel through (postIsNaN(c) ? c : POST_CLAMP(c, 0.0f, POST_HALF_MAX)) ... removing the postIsNaN test is NOT caught on the CPU'; the Step 1 NaN bullet says the case pins the defined result; Step 2 Stop if becomes 'the NaN case fails because a finite channel (4 or 8) comes out as 0 ...' (the old 'passes only with v != v' was unobservable); answer key line added. Properties: stub fails (x NaN), named mutant fails (NaN), NaN-as-POST_HALF_MAX fails (65504)."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Same defect as q4[0] (counted once in the verdict); reading B (hand-written clamp) contradicts the stated POST_CLAMP spelling and is not needed.",
+   "fix": "Same fix as q4[0]: the branch stays for MSL, the test pins the result, the mutant is restated."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Reading A gives a parse error (parseLaunchOptions returns false) for every non-empty list, not a silent pass, and argv[0] is the C convention; still unstated.",
+   "fix": "Case 13: 'prepend the program name \"phosphor\" (parseLaunchOptions skips argv[0]; the same form as parseArgs in tests/f17/test_f17_options.cpp), ... check that it returns true'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Both readings check the same signals; the count of rows was ambiguous.",
+   "fix": "Case 10: 'the eight signals 21 … 28 of the table, one check of kind and one of stage each (26 and 27 are two signals of one row ...); for the row any other, postCapturePoint(20) ...'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "A purely relative 1e-5 on an expected 0 is exact equality; the only expected-0 float (bloom.dirtIntensity) is assigned 0 exactly, so no wrong result either way.",
+   "fix": "Case 12: 'Float fields compare with doctest::Approx(expected).epsilon(1e-5): doctest's default scale 1 makes it |a − b| < 1e-5 · (1 + max(|a|, |b|)), so an expected 0 has the absolute floor 1e-5; u32 fields, and jitterX, jitterY, compare with =='. Formula read in the fetched doctest.h (Approx: m_epsilon * (m_scale + max(|lhs|, |value|)), m_scale(1.0))."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The table states the flag unconditionally, but case 12 used exposure 0.5 only, so reading B also passed.",
+   "fix": "Table row chain: 'flags ← POST_CHAIN_FLAG_PRE_EXPOSED always, also when f.exposure is 0 (...)'; case 12 gains the change 'facts exposure = 0.0f → chain.exposure == 0.0f and chain.flags == POST_CHAIN_FLAG_PRE_EXPOSED' (kills reading B; same case, counts unchanged)."
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Out of scope excludes reading B: 'Any Metal object, argument table or dispatch (ticket 07a).' Ticket 07a writes the value: 'if (gid.x == 0 && gid.y == 0) unitExposure.write(float4(1.0f), uint2(0, 0));'.",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Transitive includes happen to supply <array>, <cmath>, <string> (f17_names.h, post_settings.h) but not <algorithm> or <utility> by contract.",
+   "fix": "Section B include list: '... then the standard headers it uses itself, <algorithm> (std::min, std::max), <array>, <cmath> (std::ceil, std::tan), <string> and <utility> (std::move), each named even when another header already brings it'."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "The writer build is macOS: conventions.md 'Resolved values' sets {TESTS} = build/f16-writer/tests/phosphor_tests and {SYNTAX} = bash tools/syntax_check_macos.sh build/f16-writer; the helper f17_add_msl registers the probe when APPLE AND PHOSPHOR_XCRUN (tests/CMakeLists.txt).",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope; the key lists no not-doing item the reader missed.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "All five stops of the key are present. The reader's NaN stop is addressed by the q4[0] fix (the Step 2 stop is restated).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 5 minor fixed"
+}

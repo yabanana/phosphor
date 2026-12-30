@@ -1,0 +1,94 @@
+{
+ "id": "31",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/shutter_sampling.h",
+  "tests/f17/test_shutter_sampling.cpp",
+  "tests/f17/msl/31_shutter_sampling.metal",
+  "tests/f17/31.cmake"
+ ],
+ "q2_first_red_test": "tests/f17/test_shutter_sampling.cpp with the four doctest cases (F17 31: symmetric / span / increasing / single) against a stub header whose two functions return 1.0f; it builds and fails by value (1 == -1, 1 == -0.1875, difference 0, 1 == 0).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - red",
+   "command": "{TESTS} -tc=\"F17 31:*\"",
+   "prints": "[doctest] test cases: 4 | 0 passed | 4 failed"
+  },
+  {
+   "step": "Step 2 - green",
+   "command": "{TESTS} -tc=\"F17 31:*\"",
+   "prints": "[doctest] test cases: 4 | 4 passed (0 failed)"
+  },
+  {
+   "step": "Step 2 - ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_31_doctest$\"",
+   "prints": "100% tests passed (command is mine from conventions, the ticket only names the ctest)"
+  },
+  {
+   "step": "Step 3 - MSL probe",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_31_msl_shutter$\"",
+   "prints": "Passed (no printed text stated; the probe is the Metal compiler -fsyntax-only -Wall -Werror run by f17_add_msl)"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "shutterSampleOffset(index, count, s) ... check shutterSampleOffset(count - 1 - index, count, s) (test code uses int/u32 loop variables)",
+   "reading_a": "loop variables are u32 (count and index declared u32), so count - 1 - index is unsigned and cannot wrap for index < count",
+   "reading_b": "count and index are int (as 'count - 1 - index' and 'shutterSampleOffset(count - 1, ...)' suggest) and are converted to u32 at the call; the project uses -Wall -Wextra -Wpedantic, and a sign conversion could warn or the count==0 loop could underflow; the ticket does not say which type the loops use"
+  },
+  {
+   "quote": "Reference values, computed by `python3 -c \"print(...)\"`",
+   "reading_a": "the command is run as written (it prints [-0.1875, -0.0625, 0.0625, 0.1875] and -0.24609375 0.24609375 0.0078125, which I reran and which match)",
+   "reading_b": "conventions say commands are run as python3 -I; the ticket quotes plain python3 -c, so it is a documentation line outside the {PY} placeholder"
+  },
+  {
+   "quote": "the MSL mutant: declare shutterSampleOffset outside namespace phosphor: the Metal compiler stops with an error that names u32",
+   "reading_a": "only the Metal probe catches it (u32 is defined only inside namespace phosphor in gpu_types.h MSL branch)",
+   "reading_b": "the host build of phosphor_tests also stops first, because src/core/types.h declares u32 only inside namespace phosphor (as ticket 05 says for its own mutant), so the mutant is not specific to the MSL test"
+  },
+  {
+   "quote": "Write tests/f17/msl/31_shutter_sampling.metal with the first lines ticket 05 states ... (no #include of anything else)",
+   "reading_a": "the file is exactly the five include/using lines plus the one kernel",
+   "reading_b": "the kernel in a probe is not used by any pipeline; whether the kernel needs a [[buffer(0)]] write guard or tid bound is not stated (the body is given, so I follow it unchanged)"
+  }
+ ],
+ "q6_not_doing": [
+  "wire shutterSampleOffset into postReferenceStep or the option --post-reference shutter:<n> (tickets 09d, 09e)",
+  "add jitter inside a stratum or choose n per scene",
+  "replace the == comparisons by a tolerance",
+  "fork the function per language, or include the header from any shader of the phase",
+  "register the probe with a hand-written add_test instead of f17_add_msl"
+ ],
+ "q7_stops": [
+  "tests/f17/05.cmake or the function f17_add_doctest is missing in tests/CMakeLists.txt (both exist in the tree now, so this does not trigger)",
+  "the red run reports any of the four cases as passed",
+  "a == comparison fails with the contract formula (report the printed value, no tolerance)",
+  "the Metal compiler rejects a construct of the header that the C++ compiler accepts"
+ ],
+ "triage": [
+  {
+   "item": "q5 loop types",
+   "severity": "minor",
+   "fix": "index loops are u32 over 0..count-1, count never 0"
+  },
+  {
+   "item": "q5 python3 -c",
+   "severity": "minor",
+   "fix": "both reference commands now python3 -I, rerun with the same output"
+  },
+  {
+   "item": "q5 namespace mutant",
+   "severity": "minor",
+   "fix": "mutant text notes the host build also stops"
+  },
+  {
+   "item": "other q5",
+   "severity": "none",
+   "fix": "no change"
+  }
+ ],
+ "verdict": "pass",
+ "fixer": "orchestrator"
+}

@@ -1,0 +1,372 @@
+{
+ "id": "37",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/f17_motion_blur_check.py",
+  "tools/test_f17_motion_blur_check.py",
+  "tools/f17_keys/37.py",
+  "tests/f17/37.cmake"
+ ],
+ "q2_first_red_test": "Step 1 creates the stub module (every public name, constants with their values, evaluators returning {\"pass\": True}), tools/f17_keys/37.py with KEYS = {} and tests/f17/37.cmake (f17_add_python(37 numpy tools/test_f17_motion_blur_check.py)), then writes the first five tests. The first I write is test_37_error_ratio_of_a_half_blurred_step: unblurred = 16x1 step (1 for x >= 8), reference = box_filter of length 8, blurred = box_filter of length 4, expected error_ratio 0.5 (sums 1.0 and 2.0). It fails by value because the stub error_ratio returns -1.0, not 0.5. The other four fail the same way: stub masks are all false (expected sky 2, moving 2, static 4, nonzero 5, occluder 1), stub differing returns 0 (0.0 against -0.0 must be 1), stub band returns its mask (1 pixel, expected 24 for reach 2), stub sky_vector_error returns -1.0 (must be >= 0 and < 1e-9 on the model capture, >= 1.09003 on an all-zero array). Run ends with FAILED 5.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub module, registration and the metric tests: Red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "five lines FAIL test_37_<name>: <reason>, last line FAILED 5, exit 1"
+  },
+  {
+   "step": "Step 1 — Green (after functions 1 to 8)",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line OK (5 functions test_37_*), exit 0"
+  },
+  {
+   "step": "Step 2 — Evaluators: Red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line FAILED 5"
+  },
+  {
+   "step": "Step 2 — Green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line OK (10 functions test_37_*)"
+  },
+  {
+   "step": "Step 3 — The occluder, the pane band, the marker segment and the coverage: Red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line FAILED 4"
+  },
+  {
+   "step": "Step 3 — Green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line OK (14 functions test_37_*)"
+  },
+  {
+   "step": "Step 4 — Keys: Red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line FAILED 3 (KEYS is empty)"
+  },
+  {
+   "step": "Step 4 — Green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line OK (17 functions test_37_*)"
+  },
+  {
+   "step": "Step 4 — plan of the keys of this module",
+   "command": "{PY} tools/f17_check.py plan --owner 37 --argv-json build/f17-args/37.json",
+   "prints": "KEY/RUN/CONTROL/BYTES lines, last line TOTAL BYTES 519782400"
+  },
+  {
+   "step": "Step 4 — launch-argument check of the 42 runs",
+   "command": "{ARGS} build/f17-args/37.json",
+   "prints": "one ACCEPT <id> per entry, last line 'launch args: 42 entries, 0 refused', exit 0"
+  },
+  {
+   "step": "Step 4 — plan of the apple9 variants",
+   "command": "{PY} tools/f17_check.py plan --owner 37 --variant apple9 --argv-json build/f17-args/37-apple9.json",
+   "prints": "last line TOTAL BYTES 420249600"
+  },
+  {
+   "step": "Step 4 — launch-argument check of the 38 variant runs",
+   "command": "{ARGS} build/f17-args/37-apple9.json",
+   "prints": "last line 'launch args: 38 entries, 0 refused', exit 0"
+  },
+  {
+   "step": "Step 5 — Rehearsal and the same command: Red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line FAILED 2"
+  },
+  {
+   "step": "Step 5 — Green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line OK (19 functions test_37_*)"
+  },
+  {
+   "step": "Step 5 / Done when — ctest of the Python test",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_37_python$\" (the form is conventions.md's; this ticket names only the ctest f17_37_python and gives no command to reconfigure or rebuild the writer build so that it sees tests/f17/37.cmake and a launch_args_check that knows the 03a options)",
+   "prints": "f17_37_python passes (1 test, 100% passed); with -V the test's own last line OK"
+  },
+  {
+   "step": "Step 1 (registration), Step 2, Step 3 sub-checks, Step 5 'same' and 'rehearse' commands",
+   "command": "NOT STATED as a done command: the ticket states only the test-script red/green lines above. 'Do not run the full rehearsal here' (no rehearse command is run); the pure-python twin commands quoted in the text (python3 -I -c ...) are drafting evidence, not steps.",
+   "prints": "n/a"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Failure reason strings that no text defines (the tests pin only `pass`): capture not 1280x720 or with a non-finite value (evaluate_capture, evaluate_vector_zero, evaluate_scaled_vector, evaluate_coverage), empty sky mask in evaluate_sky, a metric above its threshold (evaluate_bars, ratio, pane, disocclusion, sky, cost, coverage), gpu_allocations != 0, cost_rises not larger, log line absent. I would invent wording.",
+  "Stream of the `same` size-mismatch line: 'exit 2 with `SIZE <w>x<h> against <w>x<h>`' does not say stdout or stderr (ticket 09a puts its exit-2 lines on stderr, `DIFFERING <n>` is not placed either).",
+  "Printed line templates that have no format: the MBL-8 rows 'measured band ratio next to PANE_RATIO' and the two extra rows (pane not blurred, pane blurred with its own motion), the two MBL-3 numbers (arc error 1.0667084546134127 and the sample spacing 1.357864569125047), the MBL-4 control-check lines; only the main `<gate> <scene> <metric> value ...` and `reference 64 against 256` lines have a template.",
+  "How a test (or `rehearse`) builds the `spec` argument of an evaluator called directly: the ticket lists context keys (out, repo, variant, thresholds) but not the `name`, `spec` or `folder` values, nor where the evaluator reads the gate id for T(gate) (spec['gate'] is my guess; evaluate_ratio serves MBL-2 and MBL-3).",
+  "A named constant or function for SEGMENT_PX / SEGMENT_TOLERANCE_PX: the list of module constants 'with their values already in the stub of step 1' (NEAR_PLANE, MOVING_MIN_PX, OCCLUDER_GAP_M, PANE_RATIO, COVERAGE_MIN, FRAME, SUBFRAMES) does not include them, and f17_accumulate may not be imported at module level, so I cannot tell where they live.",
+  "The exact text/argument spelling of the `rehearse` and `same` subcommands' usage errors and of `--gate` validation (an unknown gate id such as MBL-1 or MBL-9): not stated; exit code for an unknown gate not stated.",
+  "The shape/keys of the stage dict result I must stack into the 3-channel 'model vector capture' for masks(vector, near=1) in the MBL-4 rehearsal ('blur vector and depth of render(scene, 0)'): stage returns `vector` (pair) and `depth` separately; how they are joined into (H, W, 3) is not written (my guess: numpy.dstack of vector and depth).",
+  "Value format of `far` colour 'colour 0.25' / 'colour 0.5' (a scalar, while ticket 30's `far` color is a triple): I would use (c, c, c)."
+ ],
+ "q4b_from_blockers": [
+  "tools/f17_check.py itself (does not exist): read_pfm(path) -> (width, height, array.array('f')) top row first, differing_pixels, read_report, validate_spec(name, spec), validate_registry, planned_bytes(spec), main, RegistryError, modes plan --owner/--variant/--argv-json, run, control, and the context keys out/binary/repo/variant/thresholds — ticket 09a",
+  "tools/f17_reference_motion_blur.py (does not exist): box_filter(color, vector), blur_vector(motion, render_to_output, shutter, max_radius, gate=1.0, mutant=None), sky_motion(render_position, render_size, current, previous, mutant=None), stage(color, motion, depth, shutter, max_radius, samples, frame, near, current=None, previous=None, gate=1.0, storage='exact', mutant=None) returning the dict vector/depth/tile_max/neighbour_max/out/tile, render(scene, tau) with the pane, far and background_mask options, accumulate(scene, n, shutter), the mutant names blur-scale/blur-sign/blur-stale/blur-depth/blur-sky, and the view-matrix formula that yaw_view must reproduce — ticket 30",
+  "tools/f17_fixtures.py: fixture(name, width, height) -> dict with color/depth/motion/distance, 'motion-bars' motion (24, 8) — ticket 08d",
+  "tools/f17_accumulate.py (does not exist): write_pfm(path, image), luminance(image), moments(image, background=0.0) raising ValueError when no pixel is above the background, predicted_blur_px(motion_px, render_size_px, output_size_px, shutter_fraction) -> (vx, vy, length), validate_segment(image, predicted_px, tolerance_px, background=0.0, subframes=None) -> dict with length_px, angle_deg, predicted_px, expected_px, error_px, pass, measure_segment, segment_bias — ticket 09d",
+  "f17_add_python(<id> <stdlib|numpy> <script> [<stem>]) in tests/CMakeLists.txt (no F17 block exists yet; tests/f17/ does not exist) and tools/f17_registry.py load() — ticket 02",
+  "launch options and words parsed only after 03a: --post-scene (mb-object, mb-camera, mb-spin, mb-disocclusion, mb-cut, mb-paused, mb-transparent), --post-fixture motion-bars, --post-reference shutter:<n>, --motion-blur on|off, --motion-blur-shutter, --motion-blur-samples, --fov-y, --debug-post-corrupt with blur-scale, blur-sign, blur-stale, blur-depth, blur-sky, signals post-motion-blur (23), post-blur-vector (26), post-blur-tiles (27), post-input (21), post-before-motion-blur (resolved to the signal before the stage) — ticket 03a",
+  "the launch-argument checker binary {ARGS} = launch_args_check with the entries/ACCEPT/REFUSED/'launch args: n entries, r refused' contract — ticket 09c",
+  "the scenes' geometry the evaluators' pixel constants rely on (marker of mb-object, periodic mb-camera, pickets, mb-cut cut frame 12, mb-paused held frames) — ticket 35 / 35b; the pane edge columns 567.53 and 728.11 and PANE_RATIO — ticket 36"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`SEGMENT_PX` = `predicted_blur_px((F·0.2/4, 0), (W, H), (W, H), 0.5)[2]` of ticket 09d = 15.588 pixels at 720 rows; `SEGMENT_TOLERANCE_PX = 0.5 · height/720`",
+   "reading_a": "module-level constants computed once for 1280x720 (then the module imports f17_accumulate at module level, which the contract forbids)",
+   "reading_b": "values computed inside evaluate_reference_segment from the capture's own width/height (so they are not 'constants of the module' and the test cannot import them)"
+  },
+  {
+   "quote": "`background` = the largest `luminance` on the window's one-pixel border",
+   "reading_a": "the outermost ring of pixels INSIDE the 80x48 window, luminance of f17_accumulate (0.2126 R + 0.7152 G + 0.0722 B) on that ring",
+   "reading_b": "the ring of pixels just OUTSIDE the window (82x50 minus 80x48); also unclear whether `luminance` is f17_accumulate.luminance or a local formula (both give 0.03 on the test capture)"
+  },
+  {
+   "quote": "`marker_window(width, height)` → `(x0, y0, 80, 48)` scaled by `height/720`",
+   "reading_a": "x0, y0, 80 and 48 are all multiplied by height/720 (so the 40 and 23 offsets scale too)",
+   "reading_b": "only (80, 48) is scaled; x0 = int(width/2 + F·(−2.2)/4) − 40 and y0 = int(height/2 − F·1.35/4) − 23 keep their literal offsets with F = (height/2)/tan(30°); rounding (int vs round) of the scaled size is also unstated. Only 1280x720 is tested."
+  },
+  {
+   "quote": "a 2 × 4 vector capture (R, G, B) with the pixels ... in its first row and ... in its second",
+   "reading_a": "2 columns by 4 rows (width x height as in '64 × 8 scene', '4 × 2 PFM files', '12 × 1 scene')",
+   "reading_b": "2 rows by 4 columns (the text lists 4 pixels per row, two rows): height x width here, opposite to the width x height of the other sizes in the ticket"
+  },
+  {
+   "quote": "the log holds the line `Linear HDR capture accumulated 64 frames ending at frame 255`",
+   "reading_a": "substring test on the log text (the real line carries the `[INFO] [time] file:line:` prefix)",
+   "reading_b": "a whole line of log.txt equals that text (would never match the real engine log); the numbers 64 and 255 come from SUBFRAMES and FRAME, not typed"
+  },
+  {
+   "quote": "`pixel-changed` (a copy of `own` with the first channel of one pixel replaced by `nextafter(value, inf)`)",
+   "reading_a": "numpy.nextafter on float32 (the next float32 above the value), so differing(), which compares float32 bits, sees one pixel",
+   "reading_b": "nextafter on the float64 array (arrays are float64): the next float64 rounds back to the same float32 and the control would report differing 0, i.e. fails_gate false"
+  },
+  {
+   "quote": "call the evaluators directly with a context they build (`out`, `repo`, `variant`, `thresholds`)",
+   "reading_a": "the test passes a hand-made spec ({'gate': 'MBL-2', ...}) and name 'motion-blur-object', folder = OUT/<name>",
+   "reading_b": "the test takes spec and name from KEYS (key module of step 4, empty in steps 2 and 3, so unusable); also the order of checks (missing capture vs 'gate <G>: no threshold value' vs size/finite) when two apply is not stated"
+  },
+  {
+   "quote": "`evaluate_bars` ... passes when `box_error(own, box_filter(color, v)) <= T(\"MBL-1\")` with `color` = `f17_fixtures.fixture(\"motion-bars\", W, H)[\"color\"]`",
+   "reading_a": "own (signal 23, described as 'pre-exposed colour') is compared with the raw fixture colour: exposure is 1 under a fixture (only ticket 08b says so, which I was not told to read)",
+   "reading_b": "the fixture colour must be multiplied by the run's exposure before filtering, because the capture is pre-exposed"
+  },
+  {
+   "quote": "each number `repr` of its float64 value",
+   "reading_a": "counts (nonzero_vectors, differing, value 0) are converted to float and printed as 0.0 / 600000.0",
+   "reading_b": "integer metrics print as ints (0, 600000), only real metrics through repr(float); '<scene>' for MBL-6 is camera and 'sky' only for MBL-5/7"
+  },
+  {
+   "quote": "Done when ... 19 functions `test_37_*`: 5 + 5 + 4 + 3 + 2",
+   "reading_a": "write exactly the 19 listed tests; evaluate_bars, evaluate_sky, evaluate_capture, evaluate_cost_rises, evaluate_reference, box_error, evaluate_moving (only named in the zeroed test's title) get no dedicated red test, only the sentence 'implement ...'",
+   "reading_b": "add my own tests for those evaluators (then the stated counts 10/14/17/19 and 'FAILED n' reds would no longer match)"
+  },
+  {
+   "quote": "`motion-blur-cost-coverage` | `BASE` with `--frames 201` and `--resolution 3840x2160` ... (no `timeout` stated); only `motion-blur-cost` and `-samples` say `timeout` 900",
+   "reading_a": "the coverage key (201 frames at 4K) keeps the runner default of 300 s",
+   "reading_b": "it also needs 900 s like the other 4K keys; the table's 'Every key has owner, outputs [\"linear\"], numpy true' does not list timeout, and 'the two report keys write no capture' makes 'outputs [\"linear\"] for every key' false for them"
+  },
+  {
+   "quote": "`mb-cut` frame 12 ... `evaluate_zeroed | MBL-5 (key motion-blur-cut), MBL-6 | own, S(-input), S(-vector)` and the evaluator controls 'each recorded after checking that the same test fails on the changed data'",
+   "reading_a": "fails_gate is computed (True only if the changed data really fails the test); an unexpected non-failure is recorded as fails_gate false, no exception",
+   "reading_b": "the evaluator raises or returns pass false when the self-check does not fail"
+  },
+  {
+   "quote": "a gate then runs on the scenes of its list that the dict holds ... and a gate with a scene list (all but MBL-5 and MBL-7) none of whose scenes the dict holds is skipped",
+   "reading_a": "a skipped gate writes no record, prints nothing and is absent from `records`",
+   "reading_b": "a skipped gate is listed in `records` as None or prints a 'skipped' line; MBL-6's one-scene list (camera) and the exit code of main when everything is skipped are not stated"
+  }
+ ],
+ "q6_not_doing": [
+  "Run the full rehearsal or write any .scratch/f17/rehearsal/<gate>.json (ticket 38 runs it and owns the records; only the tiny 64x8 MBL-2 record in a temporary folder).",
+  "Run {APP}, any device key, any GPU process or any script under tools/ other than the quoted f17_check.py plan, {ARGS} and the test script.",
+  "Edit tools/f17_check.py, tools/f17_accumulate.py, tools/f17_reference_motion_blur.py, tools/f17_fixtures.py, tools/f17_registry.py, tests/CMakeLists.txt, launch_options.cpp, bench_report.cpp, linear_capture.cpp or any C++/MSL file.",
+  "Put a threshold in a key (no `threshold` field) or read a rehearsal record or tools/f17_thresholds.json from an evaluator; thresholds come only from context['thresholds'].",
+  "Average sub-frames or read a sequence in this module; no key uses the output kind `sequence`; no literal 256, 255 or 64 typed in the reference keys (computed from FRAME and SUBFRAMES).",
+  "Import numpy, f17_reference_motion_blur, f17_fixtures or f17_accumulate at module level in tools/f17_motion_blur_check.py or tools/f17_keys/37.py.",
+  "Write the gate objects, gate commands, thresholds or `control` commands of MBL-1 to MBL-9 (tickets 38 and 38b); no command of my own for controls.",
+  "Run or register the @apple9 keys on a device (ticket 91) or add an @apple9 twin for the three MBL-9 keys.",
+  "Widen the 0.5 px segment tolerance or the 1e-3 bound if the twin and measure_segment disagree (report both numbers instead); widen the PANE_RATIO 0.05 distance or any rehearsal margin.",
+  "Add an analytic check for the other four references (object is the only point-like mover); add cost presets of the chain budget (tickets 93, 03c).",
+  "Assert a total key count or a total byte sum in a test (only per-key planned_bytes); edit docs/perf-log.md or docs/opt-log.md.",
+  "Treat blur-sign as a control of the horizontal-motion scenes (object, camera, disocclusion, transparent): it is a control of motion-blur-spin only.",
+  "Commit a rehearsal record from a run that exits 1."
+ ],
+ "q7_stops": [
+  "Step 1: tools/f17_reference_motion_blur.py lacks box_filter, blur_vector or sky_motion, or tests/CMakeLists.txt has no f17_add_python (ticket 02 / 30 changed or not merged).",
+  "Step 2: tools/f17_check.py has no read_pfm returning (width, height, values) top row first, no read_report, or the evaluator context has no `thresholds` key (ticket 09a changed).",
+  "Step 3: tools/f17_accumulate.py has no validate_segment(image, predicted_px, tolerance_px, background, subframes) or no predicted_blur_px (ticket 09d changed).",
+  "Step 3: the unmutated 80x48 test capture measures a length further than 1e-3 from 15.600480761822697 (report both numbers, do not widen the tolerance).",
+  "Step 4: {ARGS} refuses an entry of 37.json or 37-apple9.json (name the option and the message; do not guess a replacement), or validate_spec refuses the field needs, numpy or timeout.",
+  "Step 5: the layered scene of ticket 30 has no `pane` option or no `far` / `background_mask` option.",
+  "A red run that does not end with the stated FAILED n (for example FAILED 4 instead of 5), or a green that does not end with OK and the stated function count (5/10/14/17/19).",
+  "plan --owner 37 prints a TOTAL BYTES other than 519782400 (variant: 420249600), or {ARGS} reports a count other than 42 / 38 entries (a key count or planned_bytes disagreement with the 'Bytes each key writes' paragraph).",
+  "plan exits 2 with a `registry:` or `key <name>:` line (the key module fails to load or a spec breaks validate_spec).",
+  "Anywhere a command needs {APP}, the GPU or a numpy-less interpreter that cannot import numpy (nothing else to do offline)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The four files of owns, as in the key.",
+   "fix": ""
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "test_37_error_ratio_of_a_half_blurred_step against the stub, FAILED 5, as in the key.",
+   "fix": ""
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "why": "Every command of the key is listed with its output: the red and green lines, both plan commands with both TOTAL BYTES lines, and both ARGS lines (42 and 38 entries). The conventions section 'Commands in tickets' resolves the ctest form and the writer build (tools/f16_build.sh f16-writer, which configures). The rehearse and same runs are tests, not done commands.",
+   "fix": ""
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "why": "Not a symbol: the tests do not check free-text reasons, so the wording changes no test result. Every reason that another ticket reads is defined: 'no occluder in view', 'no error to remove', 'no marker in the window', 'motion blur absent', 'mixes', 'missing capture of ...', 'gate <G>: no threshold value'.",
+   "fix": ""
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "The stream of DIFFERING and SIZE was not stated, and ticket 09a sends its exit-2 lines to stderr. The ticket-30 fixer asked that the stop lines go to stdout as well (30 prints all its output there).",
+   "fix": "'same' paragraph: every line of same and rehearse (DIFFERING, SIZE, the gate lines and the stop lines) goes to stdout, as ticket 30's command does. Only argparse's own usage errors are exit 2 on stderr."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "why": "The extra lines of MBL-3, MBL-4 and MBL-8 had no template.",
+   "fix": "Templates: 'MBL-3 arc error 1.0667084546134127 sample spacing 1.357864569125047'; per frame and variant 'MBL-4 frame <k> <variant> outside_hull <n> blur-depth <n> static changed <n>'; 'MBL-8 band ratio <r> declared 0.6141935483870967', 'MBL-8 not blurred deviation <d>', 'MBL-8 own motion deviation <d>'."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "Where T(gate) takes the gate (evaluate_ratio serves MBL-2 and MBL-3) and what name, spec and folder a direct test call passes were not stated.",
+   "fix": "Evaluator preamble: gate = spec['gate']. Step 2: the tests pass a key name, a hand-made spec (at least gate and needs, since KEYS is empty until step 4) and folder = OUT / name. The order of checks went in with the same fix (q5[6])."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "SEGMENT_PX and SEGMENT_TOLERANCE_PX looked like module constants, but f17_accumulate may not be imported at module level (also q5[0]).",
+   "fix": "Item 10: neither is a module constant. evaluate_reference_segment computes both from the capture's width and height and imports f17_accumulate inside the function."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "The CLI parser and the handling of an unknown --gate id were not stated.",
+   "fix": "main parses with argparse: subcommand rehearse with --out and --gate, whose choices are MBL-2 ... MBL-8, and subcommand same. Its usage errors are argparse's exit 2 on stderr."
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "why": "How the stage's vector and depth form the 3-channel array that masks reads was not written.",
+   "fix": "MBL-4: numpy.dstack((v[..., 0], v[..., 1], d)) of the vector and depth that the same stage call returns (the layout of signal 26)."
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "'colour 0.25' and 'colour 0.5' are single numbers, while ticket 30's colours are triples.",
+   "fix": "Placement: a colour given as one number c in that section means (c, c, c)."
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "why": "Every item comes from a ticket in blocked_by (09a, 30, 08d, 09d, 02, 03a, 09c, 35, 36).",
+   "fix": ""
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "why": "Same defect as q4[4] (counted there).",
+   "fix": ""
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "The border ring could lie inside or outside the window, and 'luminance' could be a local formula: on the device the two can give a different background.",
+   "fix": "background = the largest f17_accumulate.luminance on the outermost ring of the window's own pixels."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "Whether the offsets 40 and 23 scale with the height, and how the scaled sizes round, was open: different code.",
+   "fix": "Item 10: (int(width/2 + F*(-2.2)/4) - round(40*s), int(height/2 - F*1.35/4) - round(23*s), round(80*s), round(48*s)), with s = height/720 and F = (height/2)/tan(30 deg). At 1280 x 720 this is (257, 126, 80, 48), the values of the command already quoted (257 126)."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "'2 x 4' (width x height elsewhere in the ticket) contradicted the listed layout: four pixels per row, two rows.",
+   "fix": "Step 1 and the test's mutant text now say 4 x 2 (4 columns, 2 rows)."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "why": "A whole-line comparison never matches the engine's prefixed log lines.",
+   "fix": "evaluate_reference: a line of the log contains the text (a substring test); 64 and 255 come from SUBFRAMES and FRAME."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "nextafter on float64 rounds back to the same float32, so the pixel-changed control would not fail.",
+   "fix": "pixel-changed uses numpy.nextafter(numpy.float32(value), numpy.float32(numpy.inf)), the next float32."
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "why": "Counted under q4[3]. The same fix adds the order of checks: needed captures, then threshold, then size and finiteness, then the metric, returning at the first failure.",
+   "fix": ""
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "why": "Whether the pre-exposed capture is compared with the raw fixture colour or a scaled one was not stated in this ticket (only 08b, which is not a blocker).",
+   "fix": "evaluate_bars: the fixture colour is used unscaled. Under --post-fixture the chain input is the fixture colour with exposure 1 (ticket 08b, Contracts line 188)."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "why": "Counts could print and store as ints or as floats: different records and lines.",
+   "fix": "Every printed number is repr(float(x)), counts included. The six fields of a record are float64 in the JSON too (0.0 for a zero count)."
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "why": "Excluded by the fixed counts: Done when '19 functions test_37_*: 5 + 5 + 4 + 3 + 2' and the per-step greens 10/14/17.",
+   "fix": ""
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "why": "The coverage key's timeout and the outputs of the report keys contradicted 'every key has outputs [\"linear\"]'.",
+   "fix": "Keys paragraph: outputs ['linear'] unless the row says ['report']. A key has no timeout field unless its row gives one, so the runner's default 300 s applies (ticket 09a). motion-blur-cost-coverage keeps it, as ticket 38b's 900+900+900+300 count assumes."
+  },
+  {
+   "item": "q5[11]",
+   "defect": false,
+   "why": "Excluded by the mutant of test_37_zeroed_and_moving_evaluators: 'the evaluator control vector-injected is recorded with fails_gate false'. fails_gate is computed and recorded, never raised.",
+   "fix": ""
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "why": "What a skipped gate leaves (record, line, entry in records) was open.",
+   "fix": "A skipped gate writes no record, prints nothing and is absent from records. With nothing to stop, stops is empty and main returns 0."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "why": "Matches Out of scope and the key.",
+   "fix": ""
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "why": "Every stop of the key is listed. The extra ones (wrong red or green count, other byte or entry counts, registry errors) agree with the stated greens.",
+   "fix": ""
+  }
+ ],
+ "verdict": "fail: 16 defects fixed"
+}

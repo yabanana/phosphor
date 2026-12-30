@@ -1,0 +1,495 @@
+{
+ "id": "90b",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_tip_check.py",
+  "tools/test_f17_tip_check.py",
+  "tools/f17_keys/90b.py",
+  "tools/testdata/f17_leak_probe.c",
+  "tests/f17/90b.cmake"
+ ],
+ "q2_first_red_test": "test_90b_every_f17_pass_name_belongs_to_one_effect_or_to_the_chain, the first of the 21 tests I type in step 1: it types the 33 names of ticket 03a (11 scalars, 8 'Post bloom down n', 8 'Post bloom up n', then 'Post bloom composite', 'Post chromatic aberration', 'Post vignette', 'Post grade', 'Post fused display', 'Post debug view'), asserts effect_of(name) is not None for each and equals 'bloom' for the sixteen bloom level names. It fails against the stub because the stub effect_of returns None for every label and the stub PREFIXES is empty. All 21 are written together against the stub (Red = 'FAILED 21'); the other 20 fail by value too (stub evaluators return {'pass': True}, compare_f13 returns (0,0,0,0), commands print nothing and exit 0, no lock call or argv is recorded, KEYS is empty).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stub and tests (Red)",
+   "command": "python3 -I tools/test_f17_tip_check.py   ({PY} = python3 -I)",
+   "prints": "last line `FAILED 21` (stated), one `FAIL <name>: <reason>` line per failing test; exit 1. Stop if any test passes against the stub."
+  },
+  {
+   "step": "Step 2 - Names, labels, evaluators (Green of six tests)",
+   "command": "python3 -I tools/test_f17_tip_check.py",
+   "prints": "NOT STATED as a line. The ticket only says the first four tests of the JSON block plus resize_needs_two_more_compilations and f16_report_conditions_hold_on_schema_14 pass. By my own count the remaining output would be `FAILED 15` (21 - 6), but the ticket gives no number for this step. test_90b_..._evaluate_still has no named test at all."
+  },
+  {
+   "step": "Step 3 - leg, leaks, family, options, keys (Green)",
+   "command": "python3 -I tools/test_f17_tip_check.py",
+   "prints": "last line `OK`, exit 0 (stated; '21 tests' is not printed by the script)."
+  },
+  {
+   "step": "Step 3 - probe file tools/testdata/f17_leak_probe.c",
+   "command": "NOT STATED. No step or test compiles or runs the probe (the compile `xcrun clang -O0 -o DIR/leak_probe ...` and `leaks --atExit` run only inside `leaks --control` on the device, ticket 90/94).",
+   "prints": "nothing is stated; there is no expected leak count in the ticket (I would expect `16 leaks for 65536 total leaked bytes`, my own arithmetic)."
+  },
+  {
+   "step": "Step 4 - The parser accepts the keys (plan)",
+   "command": "python3 -I tools/f17_check.py plan --only chain-alone-bloom --only chain-alone-dof --only chain-alone-motion-blur --only chain-alone-chromatic --only chain-alone-vignette --only chain-alone-grade --only chain-alone-grain --only tip-resize --only tip-report-visibility --only tip-report-forward --argv-json build/f17-args/90b.json",
+   "prints": "'the plan lists eleven keys' (ten --only names + tip-resize-still added by needs): eleven `KEY <name> gate <gate>` lines, RUN/CONTROL/BYTES lines and a last `TOTAL BYTES <sum>` (09a; I infer 0 because no key has a linear or sequence output, not stated here). Exit status not stated in this ticket (09a: 0). Not stated whether the runner creates the folder build/f17-args/."
+  },
+  {
+   "step": "Step 4 - The parser accepts the keys ({ARGS})",
+   "command": "{ARGS} build/f17-args/90b.json   ({ARGS} = <writer build>/tests/launch_args_check, ticket 00a/09c)",
+   "prints": "`ACCEPT <id>` for every run and control and `0 refused` (the last line of ticket 09c has the form `launch args: <n> entries, 0 refused`). By my own count n = 19 (11 runs + 7 second-effect controls + 1 still control); the ticket states no n."
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_90b_python (registered by tests/f17/90b.cmake with f17_add_python(90b stdlib tools/test_f17_tip_check.py)); equivalent direct command `python3 -I tools/test_f17_tip_check.py`",
+   "prints": "`OK`. The ctest command line itself (build folder, need to re-run cmake configure so the new .cmake file is globbed) is NOT stated in this ticket; I would copy ticket 02's pattern `ctest --test-dir <writer build> -R \"^f17_90b_python$\"`."
+  }
+ ],
+ "q4_missing_symbols": [
+  "The interface of the command `options`: the ticket defines only `options --all` (prints ALL_ON on one line). Test 21 is called 'keys_validate_and_options_print_the_effect_set' but no other option (per-effect ALONE, --base, ...) is defined, and the stub 'accepts its options' without saying which.",
+  "The injection points of the tests: 'one injectable function runner(argv, env) -> (exit, output)' and 'one injectable context manager hold(blocking)' are named, but not how they are injected (parameters of main(argv, ...)/leg(...), or module attributes the test overwrites). Also not said whether the `diff` child, the `leaks` child and the `xcrun clang` probe compile all go through the same runner.",
+  "'the five evaluators' (step 1, stub): only four evaluator functions are named in Contracts (evaluate_alone, evaluate_still, evaluate_resize, evaluate_f16_report). I could not find the fifth.",
+  "The signature and output of compare_f13: the stub returns (0, 0, 0, 0), presumably (n, d, l, r) from the last line `f13: <n> compared, <d> different, <l> only left, <r> only right`, but the order is not stated, nor whether compare_f13 prints the DIFFERENT / ONLY-LEFT / ONLY-RIGHT lines itself or returns them, nor how it is restricted to 'that one case' in the control.",
+  "The format of `<key path>` in `DIFFERENT <case>/result.json <key path>`: only an example with dots is given (independent_metrics.regions.primary-signal.metrics.linear_rmse_max); no example for a list item, a key present on one side only, lists of different length, or a type change.",
+  "Import path under `python3 -I`: tools/f17_tip_check.py must import `gpu_lock` (hold, GpuBusy) and the test/key module must import f17_tip_check, and the evaluators use `read_report` of f17_check. 09a says the runner inserts tools/ into sys.path, but this ticket does not say that the module, the test script and the standalone commands (`python3 -I tools/f17_tip_check.py leg ...`) must do it themselves.",
+  "A reusable function for the stale-folder rule ('DIR.stale-<k>, the smallest k >= 1 not in use, the rule of the runner of ticket 09a'): 09a lists no public name for it (public names: RegistryError, validate_spec, apply_control, planned_bytes, read_pfm, differing_pixels, read_report, sequence_files, main), so I would reimplement it; also not said whether the leg prints a `STALE moved to ...` line as 09a does.",
+  "Reason texts that are not given: evaluate_still failures (zero compilations, post.passes 0), the exit-2 lines for a missing baseline folder, the 'stage <s> present' text for <s>, and what `evaluate_alone` returns in 'metrics' for `passes`.",
+  "Files used by constants but not guaranteed by blocked_by: tools/testdata/f17_identity33.cube (ALONE['grade'], created by ticket 47b, which is NOT in blocked_by; {ARGS} does not open it, so step 4 passes, but the device run of chain-alone-grade would fail). tools/testdata/f17_dirt128.png (ticket 15) is covered by blocked_by.",
+  "None of the F17 tools or folders exist in this worktree: tools/f17_check.py, tools/f17_baseline.py, tools/f17_registry.py, tools/f17_keys/, tests/f17/, the F17 helper block of tests/CMakeLists.txt. I rely only on the text of tickets 09a, 01 and 02 for read_report, `diff`, f17_add_python and the key format.",
+  "The ctest invocation and the writer build folder for `f17_90b_python` (and the need to re-configure so tests/f17/90b.cmake is globbed) are not stated in this ticket.",
+  "The working directory of `leg` and `leaks`: all argv paths are relative to the repository root (tools/f16_corpus_freeze.sh, tools/f15_check.py, tools/testdata/f17_dirt128.png, build/khronos-corpus); 09a states the root for its runner, this ticket does not for its commands."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`stage <s> present` when a `present` flag of another stage is true (`post.bloom.present`, `post.dof.present`, `post.motion_blur.present`; `post.display.present` ... is checked for bloom, dof and motion-blur only)",
+   "reading_a": "<s> is the short stage name (`dof`, `motion_blur`, `display`) and the reason is e.g. `stage dof present`.",
+   "reading_b": "<s> is the JSON path (`post.dof.present`), reason `stage post.dof.present present`. Also unclear whether `post.display.present` must be true for chromatic/vignette/grade/grain (never checked) or only false for bloom/dof/motion-blur."
+  },
+  {
+   "quote": "`metrics`: `labels` (sorted), `passes`.",
+   "reading_a": "`passes` = len(post_labels) counted in the dump.",
+   "reading_b": "`passes` = post.passes read from the report (they are equal when the check passes, but differ in the failing case)."
+  },
+  {
+   "quote": "`DIFFERENT <case>/result.json <key path>` with the first differing key in sorted depth-first order (list items by index)",
+   "reading_a": "path joined with dots, list items as `.0` (errors.0.message); a key present on one side only is reported at that key.",
+   "reading_b": "list items as `[0]`; or the path stops at the list when lengths differ. Also open: NaN in result.json compares unequal with `==` (a: so identical NaN files are DIFFERENT; b: treat NaN == NaN)."
+  },
+  {
+   "quote": "every `<case>/volume-oracle/frame-*-view-*.json` (15600 files in the F16 record): the same, with the top-level key `provenance` removed",
+   "reading_a": "a frame file present on one side only inside a case that exists on both sides is reported as ONLY-LEFT/ONLY-RIGHT <case>/volume-oracle/<file> and counted in l/r; the oracle files of a one-sided case are not counted separately.",
+   "reading_b": "only result.json is reported for a one-sided case, and a missing frame file inside a common case is silently skipped (the intersection is compared)."
+  },
+  {
+   "quote": "`f13`: the first case in sorted order whose `independent_metrics.regions` holds a region with a finite float `metrics.linear_rmse_max` ... is copied to `DIR/control/<case>/result.json` ...; `compare_f13` over that one case must print `DIFFERENT <case>/result.json ...`",
+   "reading_a": "the case is taken from the new capture DIR/f13-corpus, perturbed by one ulp, and compared (as `new`) with the baseline `<F>/f13-corpus` restricted to that case.",
+   "reading_b": "the copy comes from the baseline `<F>/f13-corpus` (the 'first case' is read there) and is compared with the new capture; with reading a a red leg would make the control pass without the ulp."
+  },
+  {
+   "quote": "the first file with the leg's suffix in sorted order is copied to `DIR/control/<same relative path>`",
+   "reading_a": "relative path inside the compared folder (DIR/f15-check/x.pfm -> DIR/control/x.pfm), so that `diff DIR/control <baseline folder>` pairs it with <F>/f15-check/x.pfm.",
+   "reading_b": "relative path under DIR (DIR/f15-check/x.pfm -> DIR/control/f15-check/x.pfm), which would pair with nothing in the baseline folder."
+  },
+  {
+   "quote": "The capture child gets the caller's environment plus `F16_HEAVY_LOCK_WEIGHT=2`",
+   "reading_a": "all five legs, including f15 (which reads neither variable and also gets --gpu-lock), and nothing else is added.",
+   "reading_b": "only f13, apple9, f16, f16-apple9 get it; and/or the owner rule of 2026-12-10 (SDL_MAC_BACKGROUND_APP=1, SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0, which ticket 09a puts in its runner env) also applies to the leg and leaks children - this ticket is silent."
+  },
+  {
+   "quote": "a missing baseline folder is exit 2",
+   "reading_a": "the folder `<baseline>/f17-baseline` itself.",
+   "reading_b": "the leg's own compared folder (<F>/f13-corpus, <F>/f15-check, ...), or both; the message text is not given."
+  },
+  {
+   "quote": "`f16-apple9` | the same with `\"--family\",\"apple9\"` and the folder `f16-check-apple9`",
+   "reading_a": "`--family apple9` placed right after `--out DIR/f16-check-apple9`, before the --only pairs.",
+   "reading_b": "`--family apple9` after the last --only pair, or before --binary; the test asserts the recorded argv, so the position matters."
+  },
+  {
+   "quote": "The keys of the two F16 legs are the sorted names of the key folders of the baseline (the directories directly under `<F>/f16-check`, ...)",
+   "reading_a": "every directory directly under the folder is a key (even a logs or control folder).",
+   "reading_b": "only directories that hold a capture or report are keys; non-key directories of the F16 runner output are skipped."
+  },
+  {
+   "quote": "`f15` ... (1, with the line `RED (exit 1)`: the declared state of the baseline, ticket 01)",
+   "reading_a": "exit must be 1 AND the output must hold `RED (exit 1)`; exit 1 without the line is `capture failed (exit 1)` (exit 6).",
+   "reading_b": "exit 1 alone is enough; the line is only documentation. Also not said whether the line is read from the stdout of the child as returned by runner()."
+  },
+  {
+   "quote": "`leaks` ... it writes the output to `DIR/leaks.txt`",
+   "reading_a": "the leaks command applies the stale-folder rename to a non-empty DIR like `leg` does.",
+   "reading_b": "it only creates DIR (mkdir parents, exist_ok) and overwrites DIR/leaks.txt; the Run paragraph is written for `leg` only."
+  },
+  {
+   "quote": "`validation in a run` (a line matches ` validation [1-9]`), ... `exit 1 in a run` (a line matches ` exit [1-9]`, the digit quoted)",
+   "reading_a": "the digit is quoted only for the exit rule (`exit 2 in a run`); `validation in a run` has a fixed text.",
+   "reading_b": "the 'digit quoted' remark applies to both rules (`validation 3 in a run`)."
+  },
+  {
+   "quote": "Step 1: 'the five evaluators return {\"pass\": True}'",
+   "reading_a": "the four named functions plus one I must infer (e.g. a separate evaluator per tip-report key).",
+   "reading_b": "a slip for four; I write four and say so."
+  },
+  {
+   "quote": "`evaluate_resize`: ... `post.passes` equal to the still run's ... On the control folder (`--resize-every 0`: never) the count equals the still run's and the evaluator fails.",
+   "reading_a": "the still run is context['out']/'tip-resize-still' for both the main folder and the control folder, and the control is judged by the runner as a device capture control (fails_gate = not pass).",
+   "reading_b": "the evaluator also returns its own `controls` entry for it; `cpu_controls` is not stated for tip-resize or the chain-alone keys (I leave it false because they have device controls)."
+  }
+ ],
+ "q6_not_doing": [
+  "I do not run any leg, key, leaks or family command on the device and do not start the application or leaks (no GPU process, no lock): the legs and keys are run by tickets 90 and 94.",
+  "I do not edit tools/f17_check.py, tools/f17_baseline.py, tools/f17_registry.py, tests/CMakeLists.txt, cmake/App.cmake or any file of another ticket's `owns`; the registration is only tests/f17/90b.cmake.",
+  "I do not write the gate objects or the gate argv rows of tickets 90 and 94, and do not write the `identity` command of ticket 09f (gate CHN-1) or rows that start an existing script directly.",
+  "I do not create or change tools/testdata/f17_identity33.cube (ticket 47b), tools/testdata/f17_dirt128.png (ticket 15), the baselines or their manifest (ticket 01), or the A/A rerun.",
+  "I do not compare pixels in the f13 leg (the script deletes the .pfm), do not treat probe-inputs/ as a case, do not compare volume-oracle/provenance.json, and do not compare any field of the F13_BUILD_FIELDS list.",
+  "I do not add a threshold to a key (09a refuses it), do not add --debug-post-corrupt controls (the controls here are comparator, second-effect, still and evaluator controls), and do not add anything to the closed corruption list of ticket 03a.",
+  "I do not wrap anything in tools/heavy_lock.py, do not add a lock around `family` or `options` (no process), and do not add a second flock inside a child (the children get F16_HEAVY_LOCK_WEIGHT=2 and the private lock files).",
+  "I do not delete or overwrite anything: a non-empty DIR is renamed to DIR.stale-<k>, `--control` never renames DIR.",
+  "I do not edit docs/perf-log.md or docs/opt-log.md (ticket 96), do not tick the roadmap, and do not change tools/f16_corpus_freeze.sh, f16_apple9.sh, f16_check.py, f15_check.py or gpu_lock.py (they are anchors, read only).",
+  "I do not hard-code the 24 models, the 590 references, the 76 capturing cases or the 63037440000 bytes in code: the corpus count is read from the baseline steps.txt; the disk number belongs to the pre-flight of ticket 95b.",
+  "I do not 'work around' a rule of ticket 03a that refuses an ALL_ON or ALONE option (finding for that ticket), and I do not lower the test count of 21 or change a test so that it passes against the stub."
+ ],
+ "q7_stops": [
+  "Step 1: any of the 21 tests passes against the stub (the Red line must be exactly `FAILED 21`): rewrite the test, do not lower the count.",
+  "Step 2: a name of ticket 03a's list of 33 maps to None in effect_of (a pass was added there): report the name, do not guess its effect.",
+  "Step 3: `validate_spec` of ticket 09a refuses a field of one of my keys (quote the `key <name>: <reason>` line).",
+  "Step 3: `tools/f17_baseline.py diff` has another interface than ticket 01 states (quote its usage line), or does not print the lines DIFFERENT / ONLY-LEFT / ONLY-RIGHT and `diff: <n> compared, ...`.",
+  "Step 4: any entry of `{ARGS} build/f17-args/90b.json` is REFUSED (quote the line); for example a ticket 03a rule refusing --grain without another effect is a finding for 03a, not something to work around.",
+  "Step 4: `plan` lists a number of keys other than eleven, or exits non-zero.",
+  "My own observable conditions beyond the ticket: tools/f17_check.py, tools/f17_baseline.py, tools/f17_registry.py or the F17 helper f17_add_python are absent or lack read_report / the control mode / the {FOLDER} replacement (a blocked_by ticket is not merged); `tests/f17/` is missing; the key `evaluate` callables are not returned unchanged by the registry."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "the five files equal the key's 'the five files of owns'",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "same first test as the key, failing by value against the stub (effect_of returns None); Red FAILED 21",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "why": "matches the key and the stated Red line `FAILED 21`",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": true,
+   "why": "Step 2 named the six tests that pass but stated no printed line, so the reader had to derive the count; the same step promised five evaluators where Contracts defines four. (The reader's remark that evaluate_still has no test of its own is outside the cold-read classes: no test was added, the count 21 stays; reported to the caller.)",
+   "fix": "Step 2 Green: '`{PY} tools/test_f17_tip_check.py` ends with `FAILED 15` (`python3 -I -c \"print(21 - 6)\"` -> `15`)'; Step 1 and Step 2: 'the five evaluators' -> 'the four evaluators (`evaluate_alone`, `evaluate_still`, `evaluate_resize`, `evaluate_f16_report`)' (Step 2: 'the four evaluators')"
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "why": "the reader's last line `OK` is the key's 'printing OK'; '(21 tests)' qualifies the count, and Step 1 fixes the format: 'Last line `OK` or `FAILED <n>`'",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "why": "the key's done commands do not include the probe; Contracts specifies it fully ('sixteen times it allocates 4096 bytes with malloc, writes every byte, and overwrites the only pointer with null') and it runs only as the control of gate CHN-8e (ticket 94, `leaks --control`); the ticket requires n > 0 and types no count (rule M1)",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "why": "matches the key ('then the plan'); 'the plan lists eleven keys' is stated, and the line format, exit 0 and `TOTAL BYTES` are the plan contract of ticket 09a (blocked_by). The creation of `build/f17-args/` is a gap of ticket 09a ('creates no folder' while about fifteen tickets write `--argv-json build/f17-args/<id>.json`): reported to the caller, not fixed here",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "why": "matches the key; '`ACCEPT` for every run and control and `0 refused`' is stated and the line form is ticket 09c's; the reader's n = 19 is right (`python3 -I -c \"print(11 + 7 + 1)\"` -> `19`)",
+   "fix": null
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "why": "resolved by conventions.md 'Commands in tickets' (resolved values of 2026-12-18, after the reader ran): `ctest --test-dir build/f16-writer -R \"^f17_90b_python$\"`; the registration file is picked up by the glob of ticket 02",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "why": "the ticket used a command `options` whose interface was only implied by the ALL_ON bullet",
+   "fix": "new paragraph after `family`: '**Command `options`** — `{PY} tools/f17_tip_check.py options --all` (no process, no lock): prints `ALL_ON` as one line (above) and exits 0. `--all` is its only form: any other argument, or none, is a usage error (exit 2). Test 21 runs it.'"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "runner and hold were named without saying how a test injects them, nor which children use the runner",
+   "fix": "new paragraph 'Module, entry point, children': '`main(argv, runner=None, hold=None) -> int` ... `None` selects the defaults: `run_child(argv, env)` (subprocess.run, working directory `REPO`, standard error merged, returns `(returncode, output)`) and `gpu_lock.hold`. The tests call `main` with a fake `runner` and a fake `hold`. Every child of every command goes through `runner(argv, env)`: the capture child of a leg, the `diff` child, `leaks`, and the `xcrun clang` and `leaks` of `leaks --control`.'; the Command leg paragraph points to it"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "why": "slip: 'the five evaluators' while Contracts defines four",
+   "fix": "Step 1 and Step 2: 'the five evaluators' -> 'the four evaluators (`evaluate_alone`, `evaluate_still`, `evaluate_resize`, `evaluate_f16_report`)' (Step 2: 'the four evaluators')"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "compare_f13's signature, the order of its counts, who prints the lines and the one-case restriction were undefined",
+   "fix": "Comparison: '`compare_f13(baseline, new, cases=None) -> (n, d, l, r)`, in-process: it prints its own `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` lines and its last line (below) and returns the four counts in that order (files compared, different, only left, only right); `cases`, a list of case names, restricts it to those cases (the control below), `None` takes every case.'; Control: '`compare_f13(<F>/f13-corpus, DIR/control, cases=[<case>])`'"
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "the key-path format was given by one dotted example only",
+   "fix": "Comparison, result.json bullet: '`<key path>` joins the keys and list indices with `.` (`independent_metrics.regions.primary-signal.metrics.linear_rmse_max`, `errors.0.message`); the walk stops at the first place where the two sides part: a key present on one side only (the path ends at that key), two values of different JSON types, two lists of different length (the path ends at the first index present on one side only), or two unequal scalars. Two NaN values (the checker writes JSON with Python's default `allow_nan`) count as equal.'"
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "under `python3 -I` the script folder is not on sys.path; the ticket did not say that its module and test must insert `tools/` themselves (ticket 09a states it for its runner only)",
+   "fix": "'Module, entry point, children': '`tools/f17_tip_check.py` and `tools/test_f17_tip_check.py` insert the absolute path of `tools/` (`pathlib.Path(__file__).resolve().parent`) at the front of `sys.path` before they import `gpu_lock`, `f17_check` (its `read_report`) or `f17_tip_check`'"
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "why": "the rule was defined but not whether a 09a function exists for it (none is public) nor whether the leg prints the STALE line",
+   "fix": "Run: '... the rule of the runner of ticket 09a, reimplemented here because ticket 09a exports no function for it; the line `STALE moved to <path>` is printed; nothing is deleted'"
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "reason texts of evaluate_still, the missing-baseline line, the stage word and metrics.passes were undefined",
+   "fix": "evaluate_still: 'at least one compilation (else `graph compiled 0 times`), `post.passes` above 0 (else `post.passes <v>`)'; Run: 'a missing baseline folder (`<F>/<folder>` of the table) or a missing file the leg reads there (`manifest.json` of the two F16 legs, `steps.txt` of `apple9`) is the line `LEG <name>: baseline <path> missing` and exit 2'; evaluate_alone: '`<s>` being the key under `post` ... for example `stage dof present`' and '`passes` (`len(P)`, the count of the dump)'"
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "why": "ALONE['grade'] names tools/testdata/f17_identity33.cube, owned by ticket 47b, which was not in blocked_by (the device run of chain-alone-grade would load a missing file)",
+   "fix": "blocked_by gains {\"id\": \"47b\", \"why\": \"it commits tools/testdata/f17_identity33.cube, the look table of ALONE['grade'] that the key chain-alone-grade loads (cold read 90b-r1, q4[8])\"}"
+  },
+  {
+   "item": "q4[9]",
+   "defect": false,
+   "why": "symbols of blocked_by tickets, defined in their text: read_report, plan, the control mode and {FOLDER} in ticket 09a Contracts ('Readers', 'Commands the runner builds', 'Modes'), `diff` in ticket 01 ('The manifest tool'), f17_add_python in ticket 02 ('Helper 2') — the q4b class",
+   "fix": null
+  },
+  {
+   "item": "q4[10]",
+   "defect": false,
+   "why": "resolved by conventions.md 'Commands in tickets' (resolved values, added after the reader ran)",
+   "fix": null
+  },
+  {
+   "item": "q4[11]",
+   "defect": true,
+   "why": "the working directory of the children and the base of the relative argv paths were not stated",
+   "fix": "'Module, entry point, children': '`run_child` ... working directory `REPO = pathlib.Path(__file__).resolve().parent.parent` ... Every relative path of this ticket is relative to `REPO`.'"
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "short stage word or JSON path: both plausible, different reason text",
+   "fix": "evaluate_alone: '`stage <s> present` when a `present` flag of another stage is true, `<s>` being the key under `post` (`bloom`, `dof`, `motion_blur` or `display`: for example `stage dof present`) ...; `post.display.present` ... is checked (it must be false) for bloom, dof and motion-blur only, and is never required to be true'"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "metrics.passes from the dump or from the report: different code",
+   "fix": "'`metrics`: `labels` (`P` sorted), `passes` (`len(P)`, the count of the dump; `post.passes` is compared with it above)'"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "list-item notation, length mismatch and NaN equality changed the printed path or the verdict",
+   "fix": "Comparison, result.json bullet: '`<key path>` joins the keys and list indices with `.` (`independent_metrics.regions.primary-signal.metrics.linear_rmse_max`, `errors.0.message`); the walk stops at the first place where the two sides part: a key present on one side only (the path ends at that key), two values of different JSON types, two lists of different length (the path ends at the first index present on one side only), or two unequal scalars. Two NaN values (the checker writes JSON with Python's default `allow_nan`) count as equal.'"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "a one-sided frame file inside a common case could be reported or skipped: different counts",
+   "fix": "Comparison: 'Inside a case present on both sides, a frame file on one side only is `ONLY-LEFT <case>/volume-oracle/<file>` or `ONLY-RIGHT <case>/volume-oracle/<file>` and counts in `l` or `r`; the frame files of a case present on one side only are neither listed nor counted (its `ONLY-…` line of `result.json` stands for the case)'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "why": "the f13 control could copy from the new capture or from the baseline: different code, and a different result on a red leg. Chosen: the new capture (the test name 'of a new capture' and 'no new folder -> exit 2'); on a red leg the gate is red already",
+   "fix": "Control: 'The control reads the new capture of the leg (the folder of the table under `DIR`), never the baseline ... the first case in sorted order of `DIR/f13-corpus` ... `compare_f13(<F>/f13-corpus, DIR/control, cases=[<case>])` must print `DIFFERENT <case>/result.json …` (its `ONLY-LEFT` lines of the case's frame files, which the control does not copy, are expected) ... Detected (a `DIFFERENT` line, `d` >= 1 for `f13`)'"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "'same relative path' named no base; the unit test fakes the diff child, so the wrong base would not be caught",
+   "fix": "Control: 'copied to `DIR/control/<its path relative to the new folder>` (`DIR/f15-check/a/b.pfm` -> `DIR/control/a/b.pfm`, so that it pairs with `<F>/f15-check/a/b.pfm`)'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "why": "which children get F16_HEAVY_LOCK_WEIGHT=2 and whether the owner's SDL variables apply: different recorded env",
+   "fix": "'Module, entry point, children': '`env` is the caller's environment plus `SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` for every child ...; the capture child of each of the five legs also gets `F16_HEAVY_LOCK_WEIGHT=2`'; Lock of a leg: 'The capture child of every leg (all five; `f15` reads the variable nowhere, and gets it all the same) gets the caller's environment plus the two SDL variables ... and `F16_HEAVY_LOCK_WEIGHT=2`'"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "why": "which baseline folder, the message and the order relative to the rename were open",
+   "fix": "Run: 'First the baseline, before anything is renamed or created: a missing baseline folder (`<F>/<folder>` of the table, for example `<F>/f13-corpus`) or a missing file the leg reads there (`manifest.json` of the two F16 legs, `steps.txt` of `apple9`) is the line `LEG <name>: baseline <path> missing` and exit 2.'"
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "why": "the position of --family in the recorded argv was open and the test asserts the argv",
+   "fix": "table row f16-apple9: 'the same with `\"--family\",\"apple9\"` inserted directly after `\"--wait-lock\"` (the order of ticket 01 command 4.4)'"
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "why": "beyond the two readings, tools/f16_check.py key_dir shows that folder names are not key names (`/`, `:`, `=` become `_`; forced-family folders sit in family-apple9/ with the suffix @apple9), so `--only <folder name>` could name an unknown key; the run's manifest.json lists the exact names (`\"keys\": names`)",
+   "fix": "Contracts: 'The keys of the two F16 legs are the list `keys` of the baseline's `<F>/f16-check/manifest.json` (and of `<F>/f16-check-apple9/manifest.json` for the Apple9 leg), in the order of that list ... The folder names are not key names ...'; two anchors in tools/f16_check.py (`\"thresholds\": THRESHOLDS, \"keys\": names,` and the `key_dir` return line); Step 1 fixture 'a baseline `f16-check/manifest.json` holding `\"keys\": [\"k1\", \"k2/n=2\"]` beside the key folders `k1` and `k2_n_2`'; test_90b_f16_leg_passes_one_only_pair_per_key mutant now uses k2/n=2 and adds the folder-name reading ('--only', 'k2_n_2') as a second wrong implementation (stub: no argv recorded, still red)"
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "why": "whether the RED line is required with exit 1: different code",
+   "fix": "'The `f15` child's expected state is exit 1 AND a line of its output (as `runner` returns it) equal to `RED (exit 1)` (the last line `tools/f15_check.py` prints); exit 1 without that line is `capture failed (exit 1)`.'"
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "why": "whether leaks renames a non-empty DIR: different code",
+   "fix": "Command leaks: 'it applies the folder rule of `leg` to `DIR` first (both forms of `leaks`: a non-empty `DIR` is renamed to `DIR.stale-<k>` with the `STALE` line, then `DIR` is created)'"
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "why": "whether the validation reason quotes its number, and which digits: different reason text",
+   "fix": "Run: '`exit <rc> in a run` (the first line that matches ` exit ([1-9][0-9]*)`, `<rc>` the whole number: `exit 1 in a run`), `validation <v> in a run` (the first line that matches ` validation ([1-9][0-9]*)`, `<v>` the whole number)'"
+  },
+  {
+   "item": "q5[13]",
+   "defect": true,
+   "why": "slip 'five evaluators' (same item as q4[2])",
+   "fix": "Step 1 and Step 2: 'the five evaluators' -> 'the four evaluators (`evaluate_alone`, `evaluate_still`, `evaluate_resize`, `evaluate_f16_report`)' (Step 2: 'the four evaluators')"
+  },
+  {
+   "item": "q5[14]",
+   "defect": false,
+   "why": "excluded by the text read whole: the key table of 90b gives `cpu_controls` true only in the rows whose control is 'none', and ticket 09a (blocked_by) fixes the rest: 'The runner calls it once on the main folder and once on every capture-control folder' and 'A capture control `C` is recorded as {\"fails_gate\": not result[\"pass\"], \"source\": \"device\"}'; an evaluator may read only `context[\"out\"] / <name>` of its `needs` key, so the still run is tip-resize-still for both folders (reading a)",
+   "fix": null
+  },
+  {
+   "item": "q6[0]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[1]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[2]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[3]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[4]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[5]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[6]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[7]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[8]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[9]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q6[10]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key; nothing the ticket requires is excluded",
+   "fix": null
+  },
+  {
+   "item": "q7[0]",
+   "defect": false,
+   "why": "key stop 'a test green against the stub' (Step 1 Stop if); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[1]",
+   "defect": false,
+   "why": "key stop 'a pass name without an effect' (Step 2 Stop if); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[2]",
+   "defect": false,
+   "why": "key stop 'a refused key' (Step 3 Stop if); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": false,
+   "why": "key stop 'a changed diff interface' (Step 3 Stop if); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[4]",
+   "defect": false,
+   "why": "key stop 'a refused ... argv' (Step 4 Stop if); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[5]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with Step 4 Green ('the plan lists eleven keys'); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "q7[6]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with blocked_by (09a, 01, 02 not merged); every stop of the key was found in its step's Stop if",
+   "fix": null
+  },
+  {
+   "item": "fixer-extra-1",
+   "defect": true,
+   "why": "coverage gap named by the fixer, closed at the coordinator's request: evaluate_still (key tip-resize-still, cpu_controls true, evaluator control no-chain) had no test, so a missing control would show only on the device as a non-discriminating key",
+   "fix": "tests gains test_90b_still_run_needs_a_compilation_and_its_chain_control (L1, appended as test 22). Fixture: a folder tip-resize-still with log.txt '[INFO] Render graph compiled: 12 passes (0 culled), 3 encoders' and report.json post.passes 14 -> pass true and controls['no-chain']['fails_gate'] true; the same without the line -> 'graph compiled 0 times'; with post.passes 0 -> 'post.passes 0'. Stub: evaluate_still returns {'pass': True} (no controls, never fails). Mutants: check only post.passes; return no evaluator control. Counts: Step 1 'twenty-two tests', Red 'FAILED 22', Step 2 green adds the test and keeps 'FAILED 15' (python3 -I -c \"print(22 - 7)\" -> 15), Step 3 'OK (22 tests)', Done when '22 tests', answer key 'FAILED 22'"
+  }
+ ],
+ "verdict": "fail: 26 defects fixed"
+}

@@ -1,0 +1,10 @@
+{
+ "id": "10",
+ "reader": "orchestrator check in place of round 2 (r1: 4 distinct blocking, 8 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the ticket cites the R15 runner and the test script's sys.path insert; every stub value and every test's first assertion are listed, giving FAILED 12, 8, 5, then OK",
+  "write_pfm is anchored in tools/f12_reference.py, where it is defined"
+ ],
+ "verdict": "pass"
+}

@@ -1,0 +1,8 @@
+{
+ "gate": "DOF-5",
+ "command": "{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal",
+ "value": 0.0001914512071001795,
+ "control_value": 0.058715247145011196,
+ "noise": 7.909393928695607e-07,
+ "threshold": 0.0033527757069475674
+}

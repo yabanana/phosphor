@@ -1,0 +1,186 @@
+{
+ "id": "32",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "src/renderer/post/motion_blur_math.h",
+  "tests/f17/test_motion_blur_math.cpp",
+  "tests/f17/msl/32_motion_blur_math.metal",
+  "tests/f17/32.cmake"
+ ],
+ "q2_first_red_test": "Step 1: I create the stub header (macro table, constants, GPUMotionBlurFrame + assert, MotionBlurTexel, every function of items 1-12 including the template with stub bodies -1.0f / (-1,-1) / (-1,-1,-1,-1) / 0xFFFFFFFFu), tests/f17/32.cmake with f17_add_doctest(32 test_motion_blur_math.cpp), and the first five doctest cases in the order of the JSON block: 'F17 32: jitter hash matches the reference integers' first (it checks motionBlurHash24 on the six triples (0,0,0),(1,0,0),(0,1,0),(0,0,1),(7,3,5),(1919,1079,4095) == 0, 7164471, 12886244, 11169684, 1085969, 11578495 and motionBlurJitter(1,0,0) == 7164471.0f/16777216.0f), then 'blur vector scales and applies the shutter', 'blur vector clamps to twice the radius and raises short half-spreads', 'gate is zero without valid history or frame time', 'view value of each mode'. All five fail by value before any formula exists because the stubs return 0xFFFFFFFFu / -1.0f / (-1,-1) / (-1,-1,-1,-1), none of which equals an expected value (first failing check: hash(0,0,0) == 0 sees 4294967295). Expected run: test cases: 5 | 0 passed | 5 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub header, registration and the first five cases (red by value)",
+   "command": "tools/f16_build.sh f16-writer   (not stated in the ticket; taken from conventions.md; after python3 -I tools/f16_user_presets.py --worktree <my worktree> has written the presets once), then build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "[doctest] test cases: 5 | 0 passed | 5 failed (Red). The ticket states no Green for step 1 itself: 'after step 2'."
+  },
+  {
+   "step": "Step 2 — Items 1, 2, 3, 11 and 12 without the corruption branches",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"  (after rebuilding with tools/f16_build.sh f16-writer)",
+   "prints": "test cases: 5 | 5 passed"
+  },
+  {
+   "step": "Step 3 — Sky motion and tile helpers (red, then green)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"  (once after adding the two cases with the stubs of items 4 and 5, once after replacing them)",
+   "prints": "red: test cases: 7 | 5 passed | 2 failed; green: test cases: 7 | 7 passed"
+  },
+  {
+   "step": "Step 4 — Weights, offsets, the gather and the twin (red, then green)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"  (needs tests/f17/motion_blur_literals.h of ticket 30 in the base)",
+   "prints": "red: test cases: 13 | 7 passed | 6 failed; green: test cases: 13 | 13 passed"
+  },
+  {
+   "step": "Step 5 — Corruption branches (red, then green)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "red: test cases: 14 | 13 passed | 1 failed (the _SCALE check prints (11.9999815, -4.9999923) where (5.9999815, -2.4999923) is expected); green: test cases: 14 | 14 passed"
+  },
+  {
+   "step": "Step 6 — The MSL side compiles the same source",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"  (command shape from conventions.md; the ticket only says 'ctest f17_32_msl_math passes'; macOS with xcrun only)",
+   "prints": "the ticket states no printed text, only 'passes' (ctest summary: 100% tests passed, 0 tests failed out of 1); no GPU"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_32_doctest$\"  and  ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"",
+   "prints": "both pass; f17_32_doctest runs {TESTS} -tc=\"F17 32:*\" -> test cases: 14 | 14 passed (with -V)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "operator== (and a doctest stringification) for post_f2 and post_f4: the prelude text of ticket 05 lists only +, - and * (between two values and with a scalar); tests such as motionBlurLonger((3,4),(-6,0)) == (-6,0) cannot use ==, so I would compare .x/.y per component (no symbol needed, but the ticket's wording of those checks uses ==)"
+ ],
+ "q4b_from_blockers": [
+  "src/renderer/post/post_prelude.h and the macros/types POST_FN, post_f2, post_f4, POST_SQRT, POST_CLAMP, POST_MIN, POST_MAX, POST_FLOOR (ticket 05; the file does not exist in the tree yet, nor does src/renderer/post/)",
+  "src/renderer/post/post_common_math.h, included by the MSL probe first lines (ticket 05)",
+  "f17_add_doctest(<id> <source>...) and f17_add_msl(<id> <stem> <file>) CMake helpers, the glob that includes tests/f17/*.cmake and the ctest names they register (ticket 02; tests/f17/ does not exist yet)",
+  "tests/f17/motion_blur_literals.h in namespace phosphor::f17_motion_blur_literals with kOutputWidth, kOutputHeight, kRenderWidth, kRenderHeight, kTilesX, kTilesY, kTileSize, kSamples, kFrames, kShutter, kMaxRadius, kNearPlane, kCurrent, kPrevious, kColor, kMotion, kDepth, kVector, kTileMax, kNeighbourMax, kBlur, kStable, kTolerance (ticket 30, 'The export')"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "the gather (item 10) for the two frame indices of the header with `motionBlurJitter` and `kNearPlane`, in the order of the model of ticket 30",
+   "reading_a": "motionBlurJitter(x, y, kFrames[f]) with x, y the OUTPUT pixel coordinates (ticket 30 item 6: jitter(px, py, frame) of output pixel (px, py)); ticket 32 itself never names the arguments",
+   "reading_b": "the render-pixel coordinates floor(rp) that the same sentence uses for depth and motion, which would change every jitter and so every kBlur value"
+  },
+  {
+   "quote": "The twin case includes `tests/f17/motion_blur_literals.h` (ticket 30, namespace `phosphor::f17_motion_blur_literals`)",
+   "reading_a": "#include \"motion_blur_literals.h\" (quote-form, resolved relative to tests/f17/test_motion_blur_math.cpp)",
+   "reading_b": "#include \"f17/motion_blur_literals.h\" or \"tests/f17/motion_blur_literals.h\", which needs tests/ or the repository root on the include path of phosphor_tests (the ticket does not state it)"
+  },
+  {
+   "quote": "`{TESTS} -tc=\"F17 32:*\"` builds and reports `test cases: 5 | 0 passed | 5 failed`",
+   "reading_a": "{TESTS} is only the test binary: I first rebuild it with tools/f16_build.sh f16-writer (conventions.md) and then run it",
+   "reading_b": "the command itself builds, so running it alone is enough (it would then run a stale or missing binary)"
+  },
+  {
+   "quote": "the gate cases / `(0, 0)` exactly (a zero vector stays exactly zero; the sign of a zero component may be negative)",
+   "reading_a": "compare with == so that -0.0f == 0.0f passes",
+   "reading_b": "compare bit patterns or check the sign, in which case gate 0 and motion (0, 0) could print (0, -0) and fail"
+  }
+ ],
+ "q6_not_doing": [
+  "no kernels post_blur_tile_max, post_blur_neighbour_max or the gather kernel, and no upload of GPUMotionBlurFrame (ticket 34)",
+  "no motionBlurTileSize, motionBlurFrameBlock or the rule mapping engine state to historyValid and deltaTime; the tile side R is not computed here (ticket 33)",
+  "no functions for the tile-maximum and neighbour-maximum folds in the header: only the test writes them as loops",
+  "no registration of the corruption names in the launcher or runner (tickets 03a, 37) and no edit of the closed list",
+  "no camera-only motion mode, no mirrored background reconstruction ([R122] slide 69), no velocity-direction weights ([R124])",
+  "no pass 'Post debug view' and no colour ramp for the blur views",
+  "no use of post_f3, no extra constant beyond the table (0.0f and 1e-6f typed in motionBlurSkyMotion)",
+  "no edit of src/renderer/post/post_prelude.h, post_common_math.h, tests/CMakeLists.txt, CMakeLists.txt, cmake/App.cmake, ticket 04's layout header, tests/f17/motion_blur_literals.h or tools/f17_reference_motion_blur.py; no edit of tests/f17/test_post_stage_stub_sites.cpp",
+  "no tolerance added to an exact (==) check and no sign flipped in motionBlurSkyMotion to make a case pass; no per-language fork of a function",
+  "no PHOSPHOR_FP_STRICT or fp contract(off) in this header, no bit-for-bit C++ vs MSL comparison",
+  "no GPU run, no {APP}, no roadmap tick, no edit of docs/perf-log.md or docs/opt-log.md"
+ ],
+ "q7_stops": [
+  "Step 1: post_prelude.h lacks POST_FN, post_f2, post_f4, POST_SQRT, POST_CLAMP, POST_MIN, POST_MAX or POST_FLOOR (report the missing name)",
+  "Step 1: tests/CMakeLists.txt has no f17_add_doctest (ticket 02 not in the base)",
+  "Step 1: the C++ post_f2 of the prelude cannot be built by post_f2{x, y} (not an aggregate with members x, y)",
+  "Step 2: an exact (==) check fails with the formula of Contracts: report the printed value, add no tolerance",
+  "Step 2: the motion (0.6, 0) case returns (0, 0) (the floor was written as a zero rule)",
+  "Step 3: the yaw case returns (-16.33, 0) (sign convention of the test matrices differs from the engine's): report, do not flip a sign in the function",
+  "Step 4: tests/f17/motion_blur_literals.h does not exist (ticket 30 not in the base)",
+  "Step 4: case A pixel 0 is not exactly 0 or case B pixel 7 is not exactly 0.2f: report the weights of the four samples",
+  "Step 4: a twin value differs by more than kTolerance while every hand-computed case passes: report the pixel and both values, change neither file",
+  "Step 5: a case of steps 1 to 4 changes its result after the branches are added (a branch acts with corrupt == 0)",
+  "Step 6: the Metal compiler rejects a construct of the header that the C++ compiler needs, or rejects the conversion of temporal.currentViewProjection to constant float * (report the diagnostic, do not fork a function per language)",
+  "any run whose doctest summary line differs from the count the ticket states for that step (for example 7 | 5 passed | 2 failed at step 3 red): report instead of adjusting"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The four files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "The hash case first, 5 | 0 | 5: as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "14 passed, then ctest f17_32_msl_math, as the key says. The build and ctest forms come from conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The text writes `==` between pairs (motionBlurLonger(...) == (-6, 0)), but the prelude of ticket 05 defines only + - * for post_f2/post_f4. The writer has to compare per component, and nothing said so.",
+   "fix": "Step 1, after 'compared within 1e-5': 'A comparison of two pairs or quadruples in this ticket (`==`, \"→\", \"within\") is made component by component on .x, .y (.z, .w): the prelude of ticket 05 defines no operator== for post_f2 and post_f4.'"
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in blocked_by tickets 05 (prelude and macros), 02 (helpers) and 30 ('The export').",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Item 10 takes `jitter` as an argument, and the twin sentence named no coordinates for motionBlurJitter while the same sentence uses the render pixel for depth and motion. Render coordinates change every jitter and so every kBlur value: the twin case turns red and the writer must stop.",
+   "fix": "Step 4: 'the jitter `motionBlurJitter(x, y, kFrames[f])` of the OUTPUT pixel p = (x, y) (ticket 30 item 6: `jitter(px, py, frame)` of the output pixel, not of its render pixel)'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The include form was open. `\"motion_blur_literals.h\"` resolves relative to the test file; `\"tests/f17/...\"` needs an include path the ticket does not give.",
+   "fix": "Step 4: 'as `#include \"motion_blur_literals.h\"` (the same folder as the test file, found relative to it; ...)'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by conventions.md 'Commands in tickets': `{TESTS}` is 'the `phosphor_tests` binary of the writer build' and 'A writer builds only with `tools/f16_build.sh f16-writer`'.",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by item 3: 'a zero vector stays exactly zero (... the sign of a zero component may be negative)'. By the ticket's own words, a bit-pattern or sign comparison would fail correct code.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is present.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 2 minor fixed"
+}

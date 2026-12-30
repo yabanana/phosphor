@@ -1,0 +1,265 @@
+{
+ "id": "32",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/motion_blur_math.h",
+  "tests/f17/test_motion_blur_math.cpp",
+  "tests/f17/msl/32_motion_blur_math.metal",
+  "tests/f17/32.cmake"
+ ],
+ "q2_first_red_test": "Step 1, first case written: `F17 32: jitter hash matches the reference integers`, in tests/f17/test_motion_blur_math.cpp, together with the stub header src/renderer/post/motion_blur_math.h (every function of items 1-12 with the stub bodies of 'Stub values') and tests/f17/32.cmake (`f17_add_doctest(32 test_motion_blur_math.cpp)`). It checks motionBlurHash24 against the six typed integers (0, 7164471, 12886244, 11169684, 1085969, 11578495 for (0,0,0), (1,0,0), (0,1,0), (0,0,1), (7,3,5), (1919,1079,4095)) with ==, and motionBlurJitter(1,0,0) == 7164471.0f/16777216.0f. It fails by value before any formula exists: the stub returns 0xFFFFFFFFu (and -1.0f for the jitter), which equals none of the expected values, not even the 0 of (0,0,0). The other four step-1 cases (blur vector scale/shutter, clamp/floor, gate, view values) fail the same way against the stubs (-1 values), so the first red run is 'test cases: 5 | 0 passed | 5 failed'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub header, registration and the first five cases (red by value)",
+   "command": "Build is not stated in the ticket; conventions.md (resolved values) gives `tools/f16_build.sh f16-writer` (after `python3 -I tools/f16_user_presets.py --worktree <worktree>` once), then {TESTS} = `build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"`",
+   "prints": "red: `test cases: 5 | 0 passed | 5 failed`; green (only after step 2): `test cases: 5 | 5 passed`"
+  },
+  {
+   "step": "Step 2 — Items 1, 2, 3, 11 and 12 without the corruption branches",
+   "command": "same build, then `build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"`",
+   "prints": "`test cases: 5 | 5 passed` (no red run stated for this step; the red of step 1 is its red)"
+  },
+  {
+   "step": "Step 3 — Sky motion and tile helpers",
+   "command": "same build, then `build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"` (red before replacing functions 4 and 5, green after)",
+   "prints": "red: `test cases: 7 | 5 passed | 2 failed`; green: `test cases: 7 | 7 passed`"
+  },
+  {
+   "step": "Step 4 — Weights, offsets, the gather and the twin",
+   "command": "same build, then `build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"` (needs tests/f17/motion_blur_literals.h of ticket 30)",
+   "prints": "red: `test cases: 13 | 7 passed | 6 failed`; green: `test cases: 13 | 13 passed`"
+  },
+  {
+   "step": "Step 5 — Corruption branches",
+   "command": "same build, then `build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"`",
+   "prints": "red: `test cases: 14 | 13 passed | 1 failed` (the _SCALE check prints (11.9999815, -4.9999923) where (5.9999815, -2.4999923) is expected); green: `test cases: 14 | 14 passed`"
+  },
+  {
+   "step": "Step 6 — The MSL side compiles the same source",
+   "command": "No command is stated in the ticket. From conventions.md I would run `ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"` (only registered on macOS with xcrun)",
+   "prints": "Not stated: the ticket says only 'ctest f17_32_msl_math passes' (no printed line or count is given)"
+  },
+  {
+   "step": "Done when",
+   "command": "`ctest --test-dir build/f16-writer -R \"^f17_32_doctest$\"` (runs the {TESTS} line above) and `ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"`; the ctest invocations are my reading of conventions.md, the ticket names only the ctest ids",
+   "prints": "f17_32_doctest passes with `test cases: 14 | 14 passed`; f17_32_msl_math passes (no number stated)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Nothing of the F17 base exists in this tree: no src/renderer/post/ folder and no tests/f17/ folder, and tests/CMakeLists.txt has no F17 block. So `src/renderer/post/post_prelude.h` (POST_FN, post_f2, post_f4, POST_SQRT, POST_MIN, POST_MAX, POST_CLAMP, POST_FLOOR), the helpers `f17_add_doctest` and `f17_add_msl`, and `tests/f17/motion_blur_literals.h` can only be read as text in tickets 05, 02 and 30; I cannot check a real spelling, and ticket 05 states for C++ post_f2/post_f4 only members x,y,z,w and + - * (two values, scalar) - no operator==, so the tile-longer checks compare components.",
+  "Names of the size constants of tests/f17/motion_blur_literals.h: ticket 32 and ticket 30 name kNearPlane, kMaxRadius, kTileSize, kShutter, kSamples, kFrames[2], kCurrent, kPrevious, kColor, kMotion, kDepth, kVector, kTileMax, kNeighbourMax, kBlur, kStable, kTolerance, but never the output width/height or render width/height (16x8 and 8x4) - the twin needs them for renderToOutput, renderSize and the tile grid.",
+  "Flattening order and element types of the literal arrays: kMotion[64] (x/y interleaved or planar?), kDepth[32], kColor[128] (one channel, replicated into the 4 channels?), kVector[256], kTileMax[64] and kNeighbourMax[64] (tile order and component interleaving), kBlur[2][128] (frame-major, 'first channel'), the element type of kStable (int, float or bool) and of kFrames. Ticket 30 gives only the numpy shapes (`image[y, x]`), not the C array layout.",
+  "An integer min/max: item 10 writes `POST_MIN(POST_MAX(samples, 1), MOTION_BLUR_MAX_SAMPLES) (integers)` but ticket 05 defines POST_MIN/POST_MAX only as float macros (std::fmin/fmax, metal::min/max); there is no u32 spelling to use.",
+  "The name and signature of the `len(v)` helper: it is notation ('means POST_SQRT(v.x * v.x + v.y * v.y)'), not a function of the list of exact signatures.",
+  "A function for the tile maximum and neighbour maximum folds: item 5 describes the folds but gives signatures only for motionBlurLonger, motionBlurTileCount and motionBlurTileIndex; Step 3 has the test write the fold as loops, so no named symbol exists for the fold that ticket 34 will need.",
+  "The build/run commands of step 6 and of every red/green: the ticket quotes only `{TESTS} -tc=...` and the ctest names; how to build (conventions.md: `tools/f16_build.sh f16-writer`, presets script first) and how to run one ctest is not in ticket 32. The text a passing f17_32_msl_math prints is also not given.",
+  "The use of MOTION_BLUR_MAX_TILE (64u): declared in the constants table, 'this header only bounds it', but no function of items 1-12 uses it or says where the bound is applied."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`n = POST_MIN(POST_MAX(samples, 1), MOTION_BLUR_MAX_SAMPLES)` (integers)",
+   "reading_a": "Use the POST_MIN/POST_MAX macros literally on u32/int arguments; in C++ std::fmax/fmin of integers return double (conversion back to u32), and in MSL metal::max(uint, int) is ambiguous so the probe may not compile.",
+   "reading_b": "Write the clamp with plain integer comparisons or a ternary on u32 (1u and 32u), because the macros are float macros; 'integers' then means do not route through float."
+  },
+  {
+   "quote": "The rules header of ticket 33 computes it; this header only bounds it.",
+   "reading_a": "Bounds = the constant MOTION_BLUR_MAX_TILE exists in this header and nothing else (no function uses it).",
+   "reading_b": "Some function here clamps the tile side to 64 (for example motionBlurTileCount/motionBlurTileIndex take POST min(tileSize, 64)), but no signature or test says so."
+  },
+  {
+   "quote": "Tile maximum of tile (tx, ty): `motionBlurLonger` folded, starting from (0, 0), over the blur vectors of the output pixels ...",
+   "reading_a": "Item 5 only specifies the fold in prose; the header holds just motionBlurLonger, motionBlurTileCount and motionBlurTileIndex, the test writes the loops (Step 3) and ticket 34 writes its own.",
+   "reading_b": "The header must also contain the fold itself (a tile-max and a neighbour-max function over a fetch object) so that kernel and test share one implementation; this would add functions with no listed signature."
+  },
+  {
+   "quote": "Local spelling macros, defined at the top with `#ifdef __METAL_VERSION__` in the style of the two macro anchors",
+   "reading_a": "Both anchors (decal_apply.h, cull_math.h) #undef their macros at the end of the header, so #undef MOTION_BLUR_F2/F4/THREAD/MATRIX at the end.",
+   "reading_b": "Leave them defined: the stub step names MOTION_BLUR_F2/F4 as stub values and tests or ticket 34 might spell vectors with them; 'local' then means only 'owned by this header'."
+  },
+  {
+   "quote": "which calls each of the functions 1 to 11 once (the gather with a local `ProbeSource` and the near plane 0.05f; ...)",
+   "reading_a": "One call per numbered item (11 calls): for items that hold several functions (1: hash and jitter, 5: longer, tile count, tile index) one of them is enough.",
+   "reading_b": "One call of every function declared in items 1-11 (about 15 calls: hash24, jitter, gate, vector, sky motion, longer, tileCount, tileIndex, depthWeights, spread, sampleWeight, sampleOffset, gather, viewValue), summing the first components."
+  },
+  {
+   "quote": "it includes `<metal_stdlib>` and the header, declares `using namespace metal;` and `using namespace phosphor;`",
+   "reading_a": "Exactly these includes plus `renderer/temporal_layout.h`, then the two using-directives.",
+   "reading_b": "The five-line form that ticket 05 says every F17 .metal probe copies, i.e. also `renderer/post/post_prelude.h` and `renderer/post/post_common_math.h` before the file's own header and the using-directives."
+  },
+  {
+   "quote": "eye (3, 1, 2) now and (0, 0, 0) before, same angles → (0, 0)",
+   "reading_a": "Both matrices use yaw -90 deg and pitch 0 (the 'before' angles of the cases above): pure translation.",
+   "reading_b": "'Same angles' as the immediately preceding case or as the yaw-88.5 case, i.e. now and before differ by a rotation; only an identical orientation can give (0, 0), so the orientation to use is not stated."
+  },
+  {
+   "quote": "the render pixel `floor(rp)` clamped to the render size",
+   "reading_a": "Clamp each coordinate to [0, renderSize - 1].",
+   "reading_b": "Only an upper bound, min(floor(rp), renderSize) (or clamp to [0, renderSize]); for the twin scene (rp in (0, 8) and (0, 4)) both give the same pixels, but the wording does not fix the bound."
+  },
+  {
+   "quote": "`len(v)` below means `POST_SQRT(v.x * v.x + v.y * v.y)`",
+   "reading_a": "Expand it inline at every use (no extra symbol, the header holds exactly the listed functions).",
+   "reading_b": "Add a private POST_FN helper (for example motionBlurLength) in the header; the 'exact signatures' list does not forbid or name it."
+  }
+ ],
+ "q6_not_doing": [
+  "The kernels that call these functions, the per-frame block upload and the pass `Post debug view` (tickets 33 and 34).",
+  "The tile side R, the rule mapping engine state to historyValid and deltaTime, and the fill of GPUMotionBlurFrame (motionBlurFrameBlock) - ticket 33.",
+  "Registering the corruption names in the launcher/runner or touching the closed list (tickets 03a and 37); motionBlurCorruptionId only maps the five names.",
+  "Any camera-only motion mode, the mirrored background reconstruction of [R122] slide 69, and the velocity-direction weights of [R124].",
+  "Editing tests/CMakeLists.txt, CMakeLists.txt, cmake/App.cmake, post_prelude.h, gpu_types.h or ticket 04's layout header (GPUMotionBlurFrame stays in my header with its own size assert).",
+  "Editing tests/f17/motion_blur_literals.h or tools/f17_reference_motion_blur.py to make the twin pass; a twin mismatch beyond kTolerance is reported with the pixel and both values.",
+  "Adding a tolerance to an exact (==) check, flipping a sign in motionBlurSkyMotion to satisfy the yaw case, or forking a function per language to get past the Metal compiler.",
+  "Writing docs/perf-log.md or docs/opt-log.md, ticking F17.3 in docs/ROADMAP.md, or changing any CPU/GPU budget.",
+  "Running {APP}, any GPU process or a script under tools/ other than the writer build command; no GPU gate exists in this ticket.",
+  "Tuning constants (MOTION_BLUR_DEPTH_SCALE 1.0, MAX_SAMPLES 32, MAX_TILE 64, EPSILON 1e-5): they are declared design choices; I do not re-derive or change them."
+ ],
+ "q7_stops": [
+  "post_prelude.h lacks POST_FN, post_f2, post_f4, POST_SQRT, POST_CLAMP, POST_MIN, POST_MAX or POST_FLOOR (report the missing name).",
+  "tests/CMakeLists.txt has no `f17_add_doctest` (ticket 02 not in the base).",
+  "The C++ post_f2 of the prelude cannot be built by `post_f2{x, y}` (not an aggregate with members x, y).",
+  "An exact (==) check fails with the formula of Contracts (report the printed value, add no tolerance), or motion (0.6, 0) returns (0, 0) (floor written as a zero rule).",
+  "The yaw sky case returns (-16.33, 0): the sign convention of the test matrices differs from the engine's (report, flip nothing).",
+  "tests/f17/motion_blur_literals.h does not exist (ticket 30 not in the base).",
+  "Case A pixel 0 is not exactly 0, or case B pixel 7 is not exactly 0.2f (report the weights of the four samples).",
+  "A twin value differs by more than kTolerance while every hand-computed case passes (report the pixel and both values, change neither file).",
+  "A case of steps 1 to 4 changes its result after the corrupt branches are added (a branch acts with corrupt == 0).",
+  "The Metal compiler rejects a construct of the header that the C++ compiler needs, or rejects the conversion of temporal.currentViewProjection to `constant float *` (report the diagnostic, do not fork a function per language).",
+  "A red or green run prints a doctest count different from the one the step states (5, 7, 13, 14 cases; 5/7/13/14 passed): report the line instead of adjusting the tests to it."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The four files of owns, as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "F17 32: jitter hash matches the reference integers first; red 'test cases: 5 | 0 passed | 5 failed', as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "why": "Commands match the key ({TESTS} -tc=\"F17 32:*\" with 5/7/13/14 cases, then ctest f17_32_msl_math). The build command and the ctest invocation are placeholders resolved by conventions.md 'Commands in tickets' (added after the reader ran); step 2 has no red of its own because step 1's red is its red, as the ticket states ('Green: after step 2').",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "why": "post_prelude.h and its names are defined exactly in ticket 05 (blocked_by), the helpers f17_add_doctest and f17_add_msl in ticket 02 (blocked_by, Helpers 1 and 3), the literals header in ticket 30 (blocked_by, 'The export'). The missing operator== of the C++ post_f2 only means the exact checks compare components, which both readings do ('integers and the cases marked exact use ==').",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "The literals header named no output/render size or tile-grid constants, which the twin needs.",
+   "fix": "Ticket 30 'The export' now lists kOutputWidth 16, kOutputHeight 8, kRenderWidth 8, kRenderHeight 4, kTilesX 8, kTilesY 4 (unsigned int) and every other constant in order; ticket 32 step 4: 'for the scene it holds (output kOutputWidth × kOutputHeight = 16 × 8, render kRenderWidth × kRenderHeight = 8 × 4, so renderToOutput = (0.5, 0.5) and renderSize = (8, 4); tile grid kTilesX × kTilesY; kShutter, kMaxRadius, kTileSize, kSamples, kFrames, kNearPlane)'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "why": "Flattening order and element types of the literal arrays were not stated anywhere the reader could read.",
+   "fix": "Ticket 30 'The export': index rules (output y*16+x, render y*8+x, tile ty*8+tx, pairs x then y at 2*index and 2*index+1, kBlur[f][y*16+x], kColor one channel) and types (integer constants and kStable unsigned int, the others float); ticket 32 step 4 repeats the layout and cites ticket 30."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "POST_MIN and POST_MAX are float macros (ticket 05); applied to u32 they return double in C++ and are ambiguous in MSL.",
+   "fix": "Item 10: 'n = samples < 1u ? 1u : (samples > MOTION_BLUR_MAX_SAMPLES ? MOTION_BLUR_MAX_SAMPLES : samples) (a u32 clamp written with comparisons: the POST_MIN and POST_MAX macros of ticket 05 are for float only)'."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "len(v) could be a helper function or inline notation.",
+   "fix": "Functions heading: 'len(v) below means POST_SQRT(v.x * v.x + v.y * v.y), written out inline at each use: it is notation, and the header declares no function for it — it holds exactly the functions listed here'."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "Whether the header holds a fold function for the tile and neighbour maxima was open; ticket 34 writes its own loops with motionBlurLonger (its kernel table).",
+   "fix": "Item 5: 'The header holds no function for the two folds: the test writes them as loops (step 3 and the twin of step 4) and the kernels post_blur_tile_max and post_blur_neighbour_max of ticket 34 write the same loops around motionBlurLonger'."
+  },
+  {
+   "item": "q4[6]",
+   "defect": false,
+   "why": "The build and ctest commands are resolved by conventions.md 'Commands in tickets' (tools/f16_build.sh f16-writer; ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"); a passing ctest prints ctest's own summary, nothing the ticket needs to state.",
+   "fix": null
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "MOTION_BLUR_MAX_TILE was declared with 'this header only bounds it' but no function used it.",
+   "fix": "D09 bullet: 'this header only declares its bound MOTION_BLUR_MAX_TILE, which no function here uses: ticket 33's motionBlurTileSize clamps the tile side with it and the tile loops of ticket 34 take it as their bound' (both read in tickets 33 and 34)."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "Same defect as q4[3].",
+   "fix": "Same fix as q4[3]."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "Same defect as q4[7].",
+   "fix": "Same fix as q4[7]."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "Same defect as q4[5].",
+   "fix": "Same fix as q4[5]."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "Both anchors #undef their macros at the end; the ticket did not say whether to.",
+   "fix": "Header paragraph: 'in the style of the two macro anchors and, as both anchors do, removed with #undef at the end of the header (no test or kernel spells a type with them: they write post_f2{…} or float2(…))'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "why": "One call per item (11) or per function (14) gives a different probe.",
+   "fix": "Step 6: 'calls each of the 14 functions declared in items 1 to 11 once (motionBlurHash24, motionBlurJitter, motionBlurGate, motionBlurVector, motionBlurSkyMotion, motionBlurLonger, motionBlurTileCount, motionBlurTileIndex, motionBlurDepthWeights, motionBlurSpread, motionBlurSampleWeight, motionBlurSampleOffset, motionBlurGather, motionBlurViewValue; ...' and '(a u32 result converted with float(…))'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "Step 6 listed two includes while ticket 05 requires every F17 .metal file to start with its five-line form.",
+   "fix": "Step 6: 'its first lines are the form ticket 05 states for every F17 .metal file — #include <metal_stdlib>, #include \"renderer/post/post_prelude.h\", #include \"renderer/post/post_common_math.h\", then this ticket's #include \"renderer/post/motion_blur_math.h\" and #include \"renderer/temporal_layout.h\", then using namespace metal; and using namespace phosphor;'."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "why": "'same angles' did not say which orientation the translation case uses.",
+   "fix": "Step 3: 'eye (3, 1, 2) now and (0, 0, 0) before, yaw -90° and pitch 0 in both (a pure translation) → (0, 0); yaw 30° now and -90° before, pitch 0, eye (0, 0, 0) → (0, 0) exactly'."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "why": "'clamped to the render size' admits [0, size − 1] or [0, size]. The same phrase was in ticket 30 item 7.",
+   "fix": "Ticket 32 step 4: 'the render pixel floor(rp) clamped to [0, renderSize − 1] per axis'; ticket 30 item 7: 'render pixel floor(rp) clamped to [0, render size − 1] per axis'."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "why": "Same defect as q4[4].",
+   "fix": "Same fix as q4[4]."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "why": "Consistent with Out of scope; nothing listed is required by the ticket.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "why": "Every stop of the key is in the reader's list (prelude name or helper missing, post_f2 not an aggregate, floor as a zero rule, yaw sign, exact gather case, literals header missing, twin outside kTolerance, branch acting without its corruption, Metal compiler rejection).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 15 defects fixed"
+}

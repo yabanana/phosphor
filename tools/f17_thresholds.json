@@ -1,0 +1,579 @@
+{
+ "schema": "phos.phase-thresholds.v1",
+ "phase": "f17",
+ "gates": {
+  "BLM-1": {
+   "ticket": "16",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/BLM-1.json, written by {NPY} tools/f17_reference_bloom.py rehearse --out .scratch/f17/rehearsal (ticket 10, step 5)",
+   "value": null
+  },
+  "BLM-2": {
+   "ticket": "16",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/BLM-2.json (ticket 10, step 5)",
+   "value": null
+  },
+  "BLM-3": {
+   "ticket": "16",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/BLM-3.json (ticket 10, step 5); an absolute bound against 0, not a distance from a reference value",
+   "value": null
+  },
+  "BLM-4": {
+   "ticket": "16b",
+   "threshold": "0.176 ms: the bloom slice 0.22\u00b7E, E = max(2.0 - R, 0.8) = 0.8 ms with R = 6.7529 ms, the record of spike S8 in .scratch/f17/spikes.md (2026-12-18; decision D16 item 4: R > 1.2 ms)",
+   "value": 0.176
+  },
+  "BLM-5": {
+   "ticket": "16",
+   "threshold": "open: sqrt(noise * g) with noise from .scratch/f17/rehearsal/BLM-1.json, computed and written by step 1 into .scratch/f17/rehearsal/BLM-5.json",
+   "value": null
+  },
+  "BLM-6": {
+   "ticket": "16",
+   "threshold": "open: the threshold of BLM-7, copied by step 1 into .scratch/f17/rehearsal/BLM-6.json",
+   "value": null
+  },
+  "BLM-7": {
+   "ticket": "16",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/BLM-7.json (ticket 10, step 5)",
+   "value": null
+  },
+  "BLM-8": {
+   "ticket": "16",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/BLM-8.json (ticket 10, step 5: the geometric mean of the V_peak of the 13-tap reference chain and of the box filter, the single-tap 2x2 mean of [R122] slide 145; a chain whose peak varies like the box filter's is rejected, one nearer to the reference passes), frozen by the rule of step 1. A declared project choice, not a sourced bound: .scratch/f17/research/bloom.md, heading Sub-pixel flicker bound, finds no numeric primary-source bound (B40) and asks for exactly this model-separation bound (B41)",
+   "value": null
+  },
+  "BLM-S1": {
+   "ticket": "13",
+   "threshold": "exit status 0 with the line EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "BLM-S2": {
+   "ticket": "13",
+   "threshold": "exit status 0 with the line EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "BLM-S3": {
+   "ticket": "14",
+   "threshold": "exit status 0 with the line EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "BLM-S4": {
+   "ticket": "13",
+   "threshold": "exit status 0 with the line EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "BLM-S5": {
+   "ticket": "14",
+   "threshold": "exit status 0 with the line EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-0": {
+   "ticket": "01",
+   "threshold": "0 mismatched, 0 missing, 0 extra (the number of files verified, printed by tools/f17_baseline.py write on the device, is recorded, not judged)",
+   "value": null
+  },
+  "CHN-1": {
+   "ticket": "07b",
+   "threshold": "0 px in every capture, 0 different .pfm files (the command exits 0)",
+   "value": 0
+  },
+  "CHN-10": {
+   "ticket": "08b",
+   "threshold": "0 px in each of the six fixtures (impulse, edge, focus-chart, motion-bars and impulse-sweep are exact in half precision; for gamut-chart the bound is the set of two admitted half values per component, computed by evaluate_fixture of ticket 09f)",
+   "value": 0
+  },
+  "CHN-2": {
+   "ticket": "07b",
+   "threshold": "0 occurrences, post.passes equal to 0, post.pre_exposed false, the two dumps identical",
+   "value": 0
+  },
+  "CHN-3": {
+   "ticket": "07b",
+   "threshold": "every EXPOSURE line ends with PASS, each run ends with EXIT 0, and the EXPOSURE lines of the three runs are textually identical (0 differing lines)",
+   "value": 0
+  },
+  "CHN-4a": {
+   "ticket": "90",
+   "threshold": "0 px in every capture and 0 different cases (the command exits 0)",
+   "value": 0
+  },
+  "CHN-4b": {
+   "ticket": "90",
+   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG f13: IDENTICAL)",
+   "value": 0
+  },
+  "CHN-4c": {
+   "ticket": "90",
+   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG apple9: IDENTICAL)",
+   "value": 0
+  },
+  "CHN-4d": {
+   "ticket": "90",
+   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG f15: IDENTICAL)",
+   "value": 0
+  },
+  "CHN-4e": {
+   "ticket": "90",
+   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG f16: IDENTICAL)",
+   "value": 0
+  },
+  "CHN-4f": {
+   "ticket": "90",
+   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG f16-apple9: IDENTICAL)",
+   "value": 0
+  },
+  "CHN-5": {
+   "ticket": "90",
+   "threshold": "every 'Post ' label belongs to the effect or is 'Post pre-exposure', at least one belongs to the effect, post.passes equals the number of labels, no other stage is present; for grain alone: 0 labels, post.passes 0, post.display.grain 0.5",
+   "value": 0
+  },
+  "CHN-6a": {
+   "ticket": "91",
+   "threshold": "the runner ends GREEN: every key green and every control failing (exit 0); the thresholds are the ones of the base gates, read from tools/f17_thresholds.json",
+   "value": null
+  },
+  "CHN-6b": {
+   "ticket": "91",
+   "threshold": "every report states effective_capabilities apple9 and a physical family other than apple9 (0 mismatched)",
+   "value": 0
+  },
+  "CHN-7a": {
+   "ticket": "92",
+   "threshold": "0 problems (the last line reads 'audit: <k> kernels, <l> listed, <m> in the script, 0 problems')",
+   "value": 0
+  },
+  "CHN-7b": {
+   "ticket": "92",
+   "threshold": "0 missing (the last line reads 'lost: 0 of <m> descriptors are missing')",
+   "value": 0
+  },
+  "CHN-7c": {
+   "ticket": "92",
+   "threshold": "per row: failures 0, misses and unavailable not above the base run, hits above the base run (the pipelines the row adds were found in the archive)",
+   "value": 0
+  },
+  "CHN-7d": {
+   "ticket": "92",
+   "threshold": "the last slice starts below the budget of the tool (3 800 000 000 bytes, its default; the line 'fat: within budget'); the descriptor total and the archive bytes are recorded in .scratch/f17/pipelines.md, not gated",
+   "value": null
+  },
+  "CHN-8a": {
+   "ticket": "94",
+   "threshold": "0 tests failed (the line '100% tests passed, 0 tests failed out of <n>')",
+   "value": 0
+  },
+  "CHN-8b": {
+   "ticket": "94",
+   "threshold": "0 tests failed and no sanitizer report (a report makes the binary exit non-zero)",
+   "value": 0
+  },
+  "CHN-8c": {
+   "ticket": "94",
+   "threshold": "0 (the script exits 0 and its last line reports 1 failed, 1 known)",
+   "value": 0
+  },
+  "CHN-8d0": {
+   "ticket": "94",
+   "threshold": "0 px in every bench and no unexpected line (the script prints 'visual check: all benches pass' and exits 0)",
+   "value": 0
+  },
+  "CHN-8d1": {
+   "ticket": "94",
+   "threshold": "0 px in every bench and no unexpected line (the script prints 'visual check: all benches pass' and exits 0)",
+   "value": 0
+  },
+  "CHN-8d2": {
+   "ticket": "94",
+   "threshold": "0 px in every bench and no unexpected line (the script prints 'visual check: all benches pass' and exits 0)",
+   "value": 0
+  },
+  "CHN-8d3": {
+   "ticket": "94",
+   "threshold": "0 px in every bench and no unexpected line (the script prints 'visual check: all benches pass' and exits 0)",
+   "value": 0
+  },
+  "CHN-8e": {
+   "ticket": "94",
+   "threshold": "0 leaks for 0 total leaked bytes, and the run ends with EXIT 0",
+   "value": 0
+  },
+  "CHN-8f": {
+   "ticket": "94",
+   "threshold": "at least two more compilations than the still run, the same post.passes, both runs exit 0",
+   "value": null
+  },
+  "CHN-8g": {
+   "ticket": "94",
+   "threshold": "every condition holds with schema_version 14 (ticket 03b) and no post object",
+   "value": null
+  },
+  "CHN-8h": {
+   "ticket": "94",
+   "threshold": "0 failures (the last line 'hot reload check: all pass')",
+   "value": 0
+  },
+  "CHN-8i": {
+   "ticket": "94",
+   "threshold": "0 failed scenarios (the last line 'archive check: all scenarios pass')",
+   "value": 0
+  },
+  "CHN-8j": {
+   "ticket": "94",
+   "threshold": "0 allocations in the measured frames (rule O7); the heap bytes with the effects on are above the run without them and the difference is recorded as a number, compared with nothing",
+   "value": 0
+  },
+  "CHN-8r": {
+   "ticket": "94",
+   "threshold": "8 references written, 0 failed runs (the script prints 'visual check: all benches pass' and exits 0); the first run of this configuration (every F17 option implies --post, hence the visibility and mesh paths, under shader validation)",
+   "value": 0
+  },
+  "CHN-9": {
+   "ticket": "95",
+   "threshold": "0 problems (the last line reads 'battery check: <rows> rows, 0 problems')",
+   "value": 0
+  },
+  "CHN-S1": {
+   "ticket": "07b",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-S2": {
+   "ticket": "07b",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-S3": {
+   "ticket": "07b",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-S4": {
+   "ticket": "08b",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-S5": {
+   "ticket": "08b",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CHN-S6": {
+   "ticket": "09e",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures, and the log line that reports 4 accumulated frames ending at frame 7",
+   "value": null
+  },
+  "CHN-S7": {
+   "ticket": "09e",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures, and the log line that reports 4 accumulated frames ending at frame 11",
+   "value": null
+  },
+  "CHN-S8": {
+   "ticket": "08c",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "CST-1": {
+   "ticket": "93",
+   "threshold": "median of rows (a) and (b) not above 2.0 ms on the M5 Max (decision D16, owner); the native row, the fused-mode keys and the forced-Apple9 rows are recorded and not judged; T0 stays EXTERNAL_VALIDATION_PENDING",
+   "value": 2.0
+  },
+  "CST-2": {
+   "ticket": "93",
+   "threshold": "inside the band of 0.10 ms (F16 decision 13, the band of that tool) and the A/A arm inside the same band; a disturbed window is void (exit 7) and is run again, never read",
+   "value": 0.1
+  },
+  "CST-4": {
+   "ticket": "93",
+   "threshold": "three valid repetitions per row and effective_capabilities apple9 in every report; the times are recorded beside the native rows and compared with no number (decision D16: reported separately; a forced run on an M5 is not an M3 measurement)",
+   "value": null
+  },
+  "CST-5": {
+   "ticket": "93",
+   "threshold": "0 switches with hitches (the script prints 'OK: no hitches' and exits 0)",
+   "value": 0
+  },
+  "DOF-1": {
+   "ticket": "29",
+   "threshold": "open: field threshold (rows radius and twin) of .scratch/f17/rehearsal/DOF-1.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5)",
+   "value": null
+  },
+  "DOF-2": {
+   "ticket": "29",
+   "threshold": "open: field threshold (rows regions and disc_px) of .scratch/f17/rehearsal/DOF-2.json, written by {NPY} tools/f17_dof_check.py rehearse-scenes --out .scratch/f17/rehearsal (ticket 27, step 5)",
+   "value": null
+  },
+  "DOF-3": {
+   "ticket": "29",
+   "threshold": "open: field threshold (rows step and disc_px) of .scratch/f17/rehearsal/DOF-3.json, written by {NPY} tools/f17_dof_check.py rehearse-scenes --out .scratch/f17/rehearsal (ticket 27, step 5)",
+   "value": null
+  },
+  "DOF-4": {
+   "ticket": "29",
+   "threshold": "open: field threshold (rows far and near) of .scratch/f17/rehearsal/DOF-4.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5)",
+   "value": null
+  },
+  "DOF-5": {
+   "ticket": "29",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/DOF-5.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5)",
+   "value": null
+  },
+  "DOF-6": {
+   "ticket": "29",
+   "threshold": "open: field threshold (expected and band) of .scratch/f17/rehearsal/DOF-6.json, written by {NPY} tools/f17_dof_check.py rehearse-scenes --out .scratch/f17/rehearsal (ticket 27, step 5); expected is the error the owner approves through ticket P08",
+   "value": null
+  },
+  "DOF-7": {
+   "ticket": "29",
+   "threshold": "open: field threshold of .scratch/f17/rehearsal/DOF-7.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5); a bound between the lookup (0.3333 in the one-dimensional model of ticket 25) and the lookup without the jitter (0.4349)",
+   "value": null
+  },
+  "DOF-8": {
+   "ticket": "29b",
+   "threshold": "{\"1080\": 0.0768, \"2160\": 0.256} ms: the depth-of-field slice 0.32\u00b7E for the row 2160 and 0.3 \u00d7 0.32\u00b7E for the row 1080, E = max(2.0 - R, 0.8) = 0.8 ms with R = 6.7529 ms, the record of spike S8 in .scratch/f17/spikes.md (2026-12-18; decision D16 item 4: R > 1.2 ms)",
+   "value": {
+    "1080": 0.0768,
+    "2160": 0.256
+   }
+  },
+  "DOF-9": {
+   "ticket": "29",
+   "threshold": "open: field threshold (rows phase, amplitude and disc_px) of .scratch/f17/rehearsal/DOF-9.json, written by {NPY} tools/f17_dof_check.py rehearse-scenes --out .scratch/f17/rehearsal (ticket 27, step 5); the control value of row phase is the nearer of the two wrong orientations (-10 and 46 degrees)",
+   "value": null
+  },
+  "DOF-S1": {
+   "ticket": "24",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S2": {
+   "ticket": "24",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S3": {
+   "ticket": "24",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S4": {
+   "ticket": "28",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S5": {
+   "ticket": "28",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S6": {
+   "ticket": "28",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S7": {
+   "ticket": "26",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "DOF-S8": {
+   "ticket": "26",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "FUS-0": {
+   "ticket": "50b",
+   "threshold": "none: a recorded baseline, not a bound. The numbers it produces (median and spread of post_ms per key) are the reference of gate FUS-2 (ticket 54b)",
+   "value": null
+  },
+  "FUS-1": {
+   "ticket": "54",
+   "threshold": "open:the three numbers ulp_log, ulp_exp, ulp_arith of the section 'How the three numbers are derived' below, from the fast-math bounds of the Metal Shading Language specification ([R127] v4.1 section 8.4 Table 8.2 and section 8.2) as .scratch/f17/research/tbdr-fusion.md quotes them under the heading 'Accuracy of log2 and exp2' (T22, T24, T26-T28), and the operation count of the statements of tickets 42, 43 and 51: expected {ulp_log 2, ulp_exp 27, ulp_arith 208.24530492436804}, frozen by step 1 against the merged statements before any fused capture. bound(G, n) is the formula of ticket 51 (5.8796141275953895 for three operators through the square table) and is not a threshold to freeze",
+   "value": null
+  },
+  "FUS-2": {
+   "ticket": "54b",
+   "threshold": "none to freeze: the gate is green when the three runs are valid (every key green, GPU allocations 0) and the command decide of ticket 53 gives a verdict by the rule fixed there before any fused run: adopt when B - |A| > 3 * R in every row, otherwise reject. Either verdict closes the gate; only adopt allows the default to change (a follow-up, not this ticket)",
+   "value": null
+  },
+  "FUS-S1": {
+   "ticket": "52",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "GRD-1": {
+   "ticket": "49",
+   "threshold": "open:.scratch/f17/rehearsal/GRD-1.json (ticket 40, rehearsed for sizes 17, 33 and 65)",
+   "value": null
+  },
+  "GRD-2": {
+   "ticket": "49",
+   "threshold": "open:.scratch/f17/rehearsal/GRD-2.json (ticket 40)",
+   "value": null
+  },
+  "GRD-3": {
+   "ticket": "49",
+   "threshold": "open:.scratch/f17/rehearsal/GRD-3.json (ticket 40)",
+   "value": null
+  },
+  "GRD-4": {
+   "ticket": "49",
+   "threshold": "0 pixels (a count gate, exact by definition); the control count is open:.scratch/f17/rehearsal/GRD-4.json (ticket 40)",
+   "value": 0
+  },
+  "GRD-5": {
+   "ticket": "49",
+   "threshold": "open:.scratch/f17/rehearsal/GRD-5.json (ticket 40, rehearsed on the gamut-chart for headrooms 2 and 8)",
+   "value": null
+  },
+  "GRD-6": {
+   "ticket": "49c",
+   "threshold": "0.112 ms: the display-operator slice 0.14\u00b7E, E = max(2.0 - R, 0.8) = 0.8 ms with R = 6.7529 ms, the record of spike S8 in .scratch/f17/spikes.md (2026-12-18; decision D16 item 4: R > 1.2 ms)",
+   "value": 0.112
+  },
+  "GRD-S1": {
+   "ticket": "45",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "GRD-S2": {
+   "ticket": "45",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "GRD-S3": {
+   "ticket": "47",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "LNS-1": {
+   "ticket": "49b",
+   "threshold": "open:.scratch/f17/rehearsal/LNS-1.json (ticket 40b)",
+   "value": null
+  },
+  "LNS-2": {
+   "ticket": "49b",
+   "threshold": "open:.scratch/f17/rehearsal/LNS-2.json (ticket 40b)",
+   "value": null
+  },
+  "LNS-3": {
+   "ticket": "49b",
+   "threshold": "open:.scratch/f17/rehearsal/LNS-3.json (ticket 40b, rehearsed on the gamut-chart for seeds 1 and 2)",
+   "value": null
+  },
+  "LNS-4": {
+   "ticket": "49b",
+   "threshold": "0 pixels (a count gate, exact by definition); the control count is open:.scratch/f17/rehearsal/LNS-4.json (ticket 40b)",
+   "value": 0
+  },
+  "LNS-5": {
+   "ticket": "49b",
+   "threshold": "0 pixels (a count gate, exact by definition); the control count is open:.scratch/f17/rehearsal/LNS-5.json (ticket 40b)",
+   "value": 0
+  },
+  "LNS-R1": {
+   "ticket": "46",
+   "threshold": "exit 0 and a line matching POST-CURVES.*PASS",
+   "value": null
+  },
+  "LNS-R2": {
+   "ticket": "46",
+   "threshold": "exit 0 and a line matching 'HOT-RELOAD reloads 1 .*PASS'",
+   "value": null
+  },
+  "LNS-S1": {
+   "ticket": "46",
+   "threshold": "EXIT 0, no log line outside the allowlist, 0 pipeline failures",
+   "value": null
+  },
+  "MBL-1": {
+   "ticket": "38",
+   "threshold": "open:the field threshold of .scratch/f17/rehearsal/MBL-1.json, written by tools/f17_reference_motion_blur.py rehearse (ticket 30); the gate passes when box_error <= threshold",
+   "value": null
+  },
+  "MBL-2": {
+   "ticket": "38",
+   "threshold": "open:the field threshold of .scratch/f17/rehearsal/MBL-2.json, written by tools/f17_motion_blur_check.py rehearse --gate MBL-2 (ticket 37, step 1 of this ticket); the gate passes when error_ratio <= threshold on both keys",
+   "value": null
+  },
+  "MBL-3": {
+   "ticket": "38",
+   "threshold": "open:the field threshold of .scratch/f17/rehearsal/MBL-3.json, written by tools/f17_motion_blur_check.py rehearse --gate MBL-3 on the layered scene diagonal",
+   "value": null
+  },
+  "MBL-4": {
+   "ticket": "38",
+   "threshold": "(a) 0 pixels, with a non-empty occluder; (b) open:the field threshold of .scratch/f17/rehearsal/MBL-4.json, written by tools/f17_motion_blur_check.py rehearse --gate MBL-4",
+   "value": null
+  },
+  "MBL-5": {
+   "ticket": "38",
+   "threshold": "0 pixels and 0 non-zero vectors on the cut frame; more than 0 vectors longer than 1 + 2^-10 pixels on each neighbour frame (exact counts, no rehearsed number)",
+   "value": null
+  },
+  "MBL-6": {
+   "ticket": "38",
+   "threshold": "0 pixels and 0 non-zero vectors (exact counts, no rehearsed number)",
+   "value": null
+  },
+  "MBL-7": {
+   "ticket": "38",
+   "threshold": "open:the field threshold of .scratch/f17/rehearsal/MBL-7.json, written by tools/f17_motion_blur_check.py rehearse --gate MBL-7",
+   "value": null
+  },
+  "MBL-8": {
+   "ticket": "38",
+   "threshold": "open:the field threshold of .scratch/f17/rehearsal/MBL-8.json, written by tools/f17_motion_blur_check.py rehearse --gate MBL-8; the gate passes when pane_deviation <= threshold",
+   "value": null
+  },
+  "MBL-9": {
+   "ticket": "38b",
+   "threshold": "0.176 ms: the motion blur slice 0.22\u00b7E for 3840 \u00d7 2160 native, E = max(2.0 - R, 0.8) = 0.8 ms with R = 6.7529 ms, the record of spike S8 in .scratch/f17/spikes.md (2026-12-18; decision D16 item 4: R > 1.2 ms)",
+   "value": 0.176
+  },
+  "MBL-S1": {
+   "ticket": "34",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S2": {
+   "ticket": "34",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S3": {
+   "ticket": "34",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S4": {
+   "ticket": "34",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S5": {
+   "ticket": "35b",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S6": {
+   "ticket": "35b",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0, and the log line that reports 4 accumulated frames ending at frame 15",
+   "value": null
+  },
+  "MBL-S7": {
+   "ticket": "35b",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S8": {
+   "ticket": "36",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  },
+  "MBL-S9": {
+   "ticket": "35b",
+   "threshold": "EXIT 0 (expect_exit 0), no log line outside the allowlist, PIPELINES failures 0",
+   "value": null
+  }
+ }
+}

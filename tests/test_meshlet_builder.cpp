@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "renderer/mesh_upload.h"
 #include "renderer/meshlet_builder.h"
 #include "renderer/meshlet_cull_math.h"
 #include "scene/procedural.h"
@@ -160,6 +161,30 @@ Tri meshletTri(const MeshletBuildResult& r, const Meshlet& ml, u32 t) {
 }
 
 } // namespace
+
+TEST_CASE("meshlet upload: copy the payload and zero only the padding or a missing source") {
+    for (const size_t bytes : {0u, 3u, 12u, 15u, 16u, 17u}) {
+        CAPTURE(bytes);
+        std::vector<u8> source(bytes);
+        for (size_t i = 0; i < bytes; ++i) source[i] = static_cast<u8>(i + 1);
+        const u8 empty = 0x7f; // A zero-length range can still have a non-null data pointer.
+        const u8* data = bytes ? source.data() : &empty;
+        const size_t capacity = bytes < 16 ? 16 : bytes;
+        for (bool present : {true, false}) {
+            CAPTURE(present);
+            const MeshUpload upload{present ? data : nullptr, bytes};
+            REQUIRE(upload.capacity() == capacity);
+            std::vector<u8> staging(capacity + 2, 0xcd);
+            upload.stage(staging.data() + 1);
+            CHECK(staging.front() == 0xcd);
+            CHECK(staging.back() == 0xcd);
+            for (size_t i = 0; i < capacity; ++i) {
+                const u8 expected = present && i < bytes ? source[i] : 0;
+                CHECK(staging[i + 1] == expected);
+            }
+        }
+    }
+}
 
 TEST_CASE("meshlet options: validation accepts legal and rejects illegal sets") {
     for (const MeshletBuildOptions& o : optionSets()) CHECK_MESSAGE(validateMeshletOptions(o).empty(), meshletOptionsName(o));

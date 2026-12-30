@@ -47,7 +47,7 @@ TEST_CASE("bench report: finite values keep their text") {
     r.rt.proxyDt95 = 1234.5f;
     r.rt.proxyAcnePct = 1e-7f;
     CHECK(reportToJson(r) == R"({
-  "schema_version": 13,
+  "schema_version": 14,
   "bench": "",
   "device": "",
   "width": 0,
@@ -208,12 +208,14 @@ TEST_CASE("the lighting report names the denoiser under both of its keys") {
 }
 
 TEST_CASE("F15 bench report: schema 12 carries the materials support section only when present") {
-    CHECK(BENCH_REPORT_SCHEMA_VERSION == 13);
+    // F17 ticket 03b: schema 14 since F17
+    CHECK(BENCH_REPORT_SCHEMA_VERSION == 14);
     BenchReport report;
     CHECK_FALSE(nlohmann::json::parse(reportToJson(report)).contains("materials"));
     report.materialsJson = R"({"schema":"phosphor.materials.v2","count":2,"features":{"unsupported":1}})";
     const auto document = nlohmann::json::parse(reportToJson(report));
-    CHECK(document.at("schema_version") == 13);
+    // F17 ticket 03b: schema 14 since F17
+    CHECK(document.at("schema_version") == 14);
     CHECK(document.at("materials").at("count") == 2);
     CHECK(document.at("materials").at("features").at("unsupported") == 1);
     CHECK(document.contains("frame_ms")); // existing fields stay

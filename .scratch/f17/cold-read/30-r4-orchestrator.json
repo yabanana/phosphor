@@ -1,0 +1,10 @@
+{
+ "id": "30",
+ "reader": "orchestrator check in place of round 5 (r4: 3 blocking, 5 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the ticket now states the R13-amendment runner; the fixer's numpy simulation of the stubs under uv fails by assertion in every step (counts 4/4/2/1/2, no BROKEN), where the old text raised ValueError and FileNotFoundError",
+  "{NPY} is the line of the f17_add_python helper (--python 3.13 --with mitsuba==3.9.1), as tests/CMakeLists.txt resolves it"
+ ],
+ "verdict": "pass"
+}

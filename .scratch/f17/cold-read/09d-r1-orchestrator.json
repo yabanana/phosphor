@@ -1,0 +1,10 @@
+{
+ "id": "09d",
+ "reader": "orchestrator check in place of round 2 (method.md section 6: the r1 blocking items were mechanical and are checked directly)",
+ "date": "2026-12-20",
+ "checks": [
+  "the size fixture (a 2x2 frame then a 2x1 frame) broadcasts silently in numpy, in place or not: `uv run --offline --no-project --with numpy python -I` printed 'inplace ok (2, 2, 3)' and '(2, 2, 3)', so only the explicit check with the exact message 'frame b.pfm is 2x1, expected 2x2' (stated twice in the ticket) kills the size mutant",
+  "the test script inserts its own folder into sys.path and runs each test inside try/except Exception (both stated in the ticket), so FAILED 10 holds against the stub"
+ ],
+ "verdict": "pass"
+}

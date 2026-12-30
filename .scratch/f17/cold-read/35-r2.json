@@ -1,0 +1,226 @@
+{
+ "id": "35",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/testbench/post_motion_fixtures.h",
+  "tests/f17/test_post_motion_fixtures.cpp",
+  "tests/f17/35.cmake"
+ ],
+ "q2_first_red_test": "Nine doctest cases 'F17 35: ...' in tests/f17/test_post_motion_fixtures.cpp, written against the stub header of Step 1 (fixtureName \"\", fixtureFromName nullopt, staticBoxes empty, moverCount 0, identity matrices, cameraPose all zero, spinEndError -1, zero Light). The first case to write is 'fixture names round-trip': fixtureFromName(n).has_value() is REQUIRE'd for the six names and the stub returns nullopt, so it fails by value before the round trip. Every other case also fails at its first REQUIRE/CHECK against the stub (moverCount(Object)==2, sizes 23/19/18, angle step 0 vs 0.2094, spinEndError -1, no cut on frame 12, equal paused poses, intensity 0, size 18), giving 9 cases, 0 passed, 9 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stub header and tests (red)",
+   "command": "{TESTS} -tc=\"F17 35:*\"  (build of phosphor_tests first; the ticket gives no build command, conventions 'Commands in tickets' does)",
+   "prints": "[doctest] test cases: 9 | 0 passed | 9 failed (R14: numbers only)"
+  },
+  {
+   "step": "Step 2 - The description functions",
+   "command": "{TESTS} -tc=\"F17 35:*\"; ctest f17_35_doctest",
+   "prints": "test cases: 9 | 9 passed | 0 failed; ctest f17_35_doctest passes"
+  },
+  {
+   "step": "Step 3 - The bench class",
+   "command": "{TESTS} -tc=\"F17 35:*\" after adding PostMotionFixtureBench",
+   "prints": "still 9 passed (compile check only; the class has no test of its own)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_35_doctest (exact ctest invocation / --test-dir not stated in the ticket)",
+   "prints": "passes"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Box moverBox(Fixture f, u32 index); // the mover at t = 0, before its transform",
+   "reading_a": "box.centre is the position at t = 0, e.g. (-3, 1.5, 0) for the object and (-6+i, 1.5, -1) for disocclusion movers; moverTransform then translates to position(t) absolutely",
+   "reading_b": "box.centre is the origin / zero because the transform carries the whole translation. Both satisfy every listed check (the tests read translation columns of moverTransform, never moverBox.centre), but a bench or ticket 36/37 reading moverBox().centre would differ."
+  },
+  {
+   "quote": "the paused camera case: 'paused equal poses for counts 5 and 6' (Red) and the mutant line; Step 1 Do has no paragraph for the paused case",
+   "reading_a": "the case checks only that poses at the same t with counts 5 and 6 differ, with position x = -1.5 + 0.02*count, target = position + (0,0,-1), and that the pose at a different t with the same count is equal",
+   "reading_b": "the case also indexes staticBoxes(Paused) (near row, 23 entries) and checks the 4.1569 px/frame image speed of entry 18 between counts k and k+1. The Do text never says which; I would pick (a) plus a REQUIRE on size 23."
+  },
+  {
+   "quote": "the spin case checks that the rotation angle grows by 0.20943951023931956 radians per kStep",
+   "reading_a": "angle = atan2(m[0][1], m[0][0]) of moverTransform(Spin,0,t) (column 0 carries the scale 2.0 in x, the atan2 ignores it)",
+   "reading_b": "angle recovered from the quaternion/ matrix after dividing out the scale, or from a transformed tip point; the method is not stated, only the value."
+  },
+  {
+   "quote": "mb-object: translation to (-3 + 12t, 1.5, 0)  /  mb-disocclusion: (-6 + i + 10t, 1.5, -1)",
+   "reading_a": "the scenes are only meant for the first frames (capture frame 3); the object leaves the 1280x720 view (half width at 4 m is 4.1 m) after about 36 frames and the movers of disocclusion within about 50",
+   "reading_b": "like mb-camera (review 37-r1 M1) a long run must stay in view, so the path should be periodic or wrapped. The ticket fixes the camera path as periodic for exactly this reason but says nothing for the movers; tickets 35b/37 run 20 to 420 frames."
+  },
+  {
+   "quote": "creates one entity per static box (boxModel) and per mover ... TransformComponent::position = box.centre and scale = 2.0f * halfExtent",
+   "reading_a": "static boxes get MeshInstanceComponent::setStatic(true) and casts-shadows true; movers static false",
+   "reading_b": "flags left as torus_demo sets them for a ground plane only (static, no shadows) or all default. The ticket states neither the static flag nor castsShadows; the scenes run with --shadows off, but SceneStore treats static and dynamic instances differently."
+  },
+  {
+   "quote": "PostMotionFixtureBench ... getDefaultCamera returns the default camera; teardown (not described)",
+   "reading_a": "CameraSetup{position (0,1.5,4), target (0,1.5,0), orbit=false, distance 4}; teardown destroys every created entity like TorusDemo::teardown",
+   "reading_b": "orbit true or another distance; teardown only clears the list. The ticket gives position/target only; CameraSetup also has distance and orbit, and teardown is not described."
+  },
+  {
+   "quote": "header-only ... `PostMotionFixtureBench` (inline in the header, derives from `TestBench`)",
+   "reading_a": "the header includes testbench/testbench.h, scene/ecs.h, scene/components.h, scene/procedural.h, scene/texture_manager.h, renderer/gpu_scene.h, glm gtc headers, <optional>, <string_view>, <vector>",
+   "reading_b": "a smaller include set with forward declarations. The include list is not stated; phosphor_tests links phosphor_core (gpu_scene.cpp, texture_manager.cpp, ecs) so the link works either way."
+  },
+  {
+   "quote": "`Light sceneLight();` declared without inline in the Contracts block of a header-only file",
+   "reading_a": "define it inline in the header (all functions inline)",
+   "reading_b": "constexpr/static. Only a risk of ODR duplicates if left non-inline; the block lists `inline constexpr` for the constants but not `inline` for the functions."
+  },
+  {
+   "quote": "image speeds of entries 18 and 0 between t = 0.6 and t = 0.6 + kStep are those of t = 0 with the opposite sign",
+   "reading_a": "sign flips: speed = F*dx/z with dx the camera position change, giving -20.7846 and -7.7942",
+   "reading_b": "compare magnitudes only. The ticket defines speed as F*dx/z with the camera dx, so (a) is consistent, but the sentence 'the opposite sign' next to 'the literals of the table' leaves it implicit for the t=0 case being positive."
+  }
+ ],
+ "q6_not_doing": [
+  "no change to src/app/engine.cpp, scene host files, mb-* headers (ticket 35b), the transparent scene (36), metrics/keys (37, 38)",
+  "no accumulation reference or capture code (09e), no lens, no seed or random numbers",
+  "no new mesh or texture: only ProceduralMeshes::generateCube(0.5f) scaled",
+  "no {SYNTAX} run (the header is outside its file globs), no GPU or app run",
+  "no change to the pickets, ground, speeds or distances of the table when a test disagrees (Stop if), only report",
+  "no change to tests/CMakeLists.txt (f17_add_doctest already exists, merged)"
+ ],
+ "q7_stops": [
+  "tests/CMakeLists.txt has no f17_add_doctest (it exists in the tree I read, so not triggered)",
+  "the red run reports any case as passed (name it)",
+  "the red run ends without the '[doctest] test cases:' line (crash: an index into staticBoxes before its size REQUIRE)",
+  "a computed speed differs from its table literal by more than 1e-3 pixel (report the value, do not move a box)",
+  "TestBench has a pure virtual other than setup, update, teardown, getName, getDefaultCamera, or scriptedCamera has another signature than the first anchor"
+ ],
+ "notes": "Verified against the tree: all eight anchors exist verbatim; TransformComponent (position, rotation, scale, updateMatrix), MeshInstanceComponent (meshHandle, materialIndex ~0u, setVisible/setCastsShadows/setStatic), MaterialComponent baseColorFactor, LightComponent/LightType::Directional, ECS getComponent mutable, generateCube(float), u8/u32/u64, scene_store.cpp tryGet branch (line 1438), f17_add_doctest (tests/CMakeLists.txt 222) all match. Engine asks scriptedCamera (line 1645) before activeBench_->update (line 1695), sceneTime_ += dt at 1715: matches the update-count rule. Every python3 command was rerun: all quoted numbers reproduce (35.6308 21.8785 8.0457 20.9946 43.0026 270.923 239.315 149.556; 31.1769 20.7846 7.7942 32.5887 41.5692 21.7744 4.1569; 1.0667084546134127; 297.0539; 1.19e-07; [12] vs [13]; 25.00105569389883). The spinEndError test formula p+(s/2)(p-prev) vs R(s*Theta/2)p also reproduces 1.0667084546134127. Mutants checked: all nine fail their test (near-row mutant gives 7.794 via z read from staticBoxes; pole-as-mover gives moverCount 10 / size 18 and fails the size-19 REQUIRE; box-model mutant corner (-7.875,2.25,-3.875) checked). Red count 9/0/9 holds provided the paused case also fails by value at its first check (see q5 on its underspecified checks).",
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the three files of owns, as the key says",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "first red test 'fixture names round-trip' and 9 cases, 0 passed, 9 failed match the key; the paused case's missing checks are triaged at q5[1]",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "red command and three counts match the key (R14)",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "green command matches",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "step 3 is a compile check through phosphor_tests, as the key says",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "ctest f17_35_doctest matches; its invocation is resolved by conventions 'Commands in tickets' (ctest --test-dir build/f16-writer -R)",
+   "fix": null
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "no entry",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "moverBox().centre was undefined (t = 0 position or origin); no test and no other ticket reads it (rg -l 'moverBox' .scratch/f17/tickets lists only 35), so both readings give the same results, but the bench code would differ",
+   "fix": "Contracts: comment 'centre = position(0)', a paragraph defining centre as the translation column of moverTransform(f, i, 0) with the values per fixture; Step 1 object case CHECKs moverBox(Object, i).centre against that column for i = 0, 1; answer key line"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Step 1 Do had no paragraph for the paused case; under reading (a) a wrong implementation (near row of Paused at another z, a wrong per-count step) passes, and the writer has to invent the checks",
+   "fix": "Step 1 Do: paused paragraph with five ordered checks (unequal poses counts 5/6 first, so the red line stays; equal for t 0.1/0.7; pose at count 0; REQUIRE size 23; speed of entry 18 between counts 5 and 6 = 4.156921938165307 within 1e-3, float error quoted); two wrong implementations quoted (20.7846, 1.5588); Red line notes the REQUIRE ends the case; red count stays 9/0/9 (R14); answer key line"
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "any correct angle extraction (atan2 of column 0, or after dividing out the scale) gives the same angle and the same test result",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket did not state that the mover paths are valid only for the capture window; the computation shows every capture frame sees the movers (capture frame 3, reference group 3 t in [3.75/60, 4.25/60], last run frame 19): object columns 159.0..337.1 at frame 3, 729.1..907.2 at frame 19, 8 of 9 disocclusion movers in view, mover 5 behind the pole; exits at frames 35 and 67. MBL-* gates capture these scenes only at frame 3 (37 table, 38 argv frame 255 = group 3)",
+   "fix": "Contracts: paragraph 'The movers of mb-object and mb-disocclusion are NOT periodic' with the python3 -I command and its output as proof, and the rule that a capture after frame 34 needs a periodic path first; answer key line"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "static and castsShadows flags were not stated; isStatic() is read nowhere in src outside components.h, so images do not change",
+   "fix": "Contracts 'Instance flags and lifetime': setVisible(true), setStatic(true) for static boxes and false for movers, castsShadows true except the ground (torus_demo pattern); Step 3 Do points to it"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "CameraSetup distance/orbit and teardown were not described; scriptedCamera overrides the camera in benchmark runs",
+   "fix": "Contracts: CameraSetup{(0,1.5,4), (0,1.5,0), distance 4, orbit false}; teardown destroys every entity of entities_, clears entities_ and movers_, resets time and count, like TorusDemo::teardown"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "include list not stated; compiles either way",
+   "fix": "Contracts: include list (torus_demo.h/.cpp headers plus glm, <cmath>, <optional>, <string_view>, <vector>)"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "sceneLight and the other functions were declared without inline in a header-only file included by several translation units (test, 35b mb-*.h): copied literally they are defined twice",
+   "fix": "Contracts: every function of the block is defined inline in the header"
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket text excludes the magnitude reading: 'the image speeds of entries 18 and 0 between t = 0.6 and t = 0.6 + kStep are those of t = 0 with the opposite sign', with speed defined as F * dx / z of the signed camera dx",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "the reader's not-doing list matches the ticket's scope",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "all five stops of the key were found in the Stop if lines",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 6 minor fixed"
+}

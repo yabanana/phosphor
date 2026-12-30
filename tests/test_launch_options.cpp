@@ -1339,6 +1339,14 @@ TEST_CASE("every signal of the linear capture is refused without its producer") 
         {"guide-material", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
         {"guide-emission", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
         {"resolve-normal", {}, {}, nullptr},
+        {"post-input", {"--bloom", "on"}, {}, "--capture-linear-signal post-input requires at least one post effect, fixture or reference"},
+        {"post-dof", {"--dof", "on"}, {}, "--capture-linear-signal post-dof requires --dof on"},
+        {"post-motion-blur", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-motion-blur requires --motion-blur on"},
+        {"post-bloom", {"--bloom", "on"}, {}, "--capture-linear-signal post-bloom requires --bloom on"},
+        {"post-coc", {"--dof", "on"}, {}, "--capture-linear-signal post-coc requires --dof on"},
+        {"post-blur-vector", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-blur-vector requires --motion-blur on"},
+        {"post-blur-tiles", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-blur-tiles requires --motion-blur on"},
+        {"post-display", {"--vignette", "1"}, {}, "--capture-linear-signal post-display requires --grade-lut, --chromatic-aberration or --vignette"},
     };
     CHECK(std::size(rows) == CAPTURE_SIGNALS.size());
     LaunchOptions o;
@@ -2547,6 +2555,10 @@ TEST_CASE("launch options: each rule between options keeps its text and its plac
          "--memory-stress and --transient-test exit before the first frame and cannot write l"},
         {"--frames 1 --report-frames f --no-gpu-timing",
          "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass"},
+        {"--post-reference lens:4 --fixed-timestep --warmup 0 --frames 8 --settled-reference 16",
+         "--post-reference cannot be combined with --settled-reference"},
+        {"--dof on --render-path forward",
+         "--render-path forward cannot be combined with --post: it needs the visibility path"},
     };
     for (const auto& [line, refusal] : rules) {
         CAPTURE(line);

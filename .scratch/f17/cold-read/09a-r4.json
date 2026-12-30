@@ -1,0 +1,319 @@
+{
+ "id": "09a",
+ "reader": "cold-read r4",
+ "q1_files": [
+  "tools/f17_check.py",
+  "tools/test_f17_check.py",
+  "tools/f17_keys/09a.py",
+  "tests/f17/09a.cmake"
+ ],
+ "q2_first_red_test": "Against the stub (main prints nothing, returns 0; readers return empties) I write all 21 tests first. The first one I make red is test_09a_plan_starts_no_process: plan with --binary <tmp>/missing and a fixture key in <tmp>/keys must exit 0 and print KEY/RUN/BYTES/TOTAL BYTES lines; the stub prints nothing, so the assertion on the lines fails by value. The whole script ends 'FAILED 21' (every test asserts a line, a file, a non-zero exit or a value the stub cannot produce; e.g. test_09a_control_mode_reads_the_result asserts the printed 'CONTROL PASSES k c', since the stub's exit 0 alone would match).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests (Red)",
+   "command": "{PY} tools/test_f17_check.py  (= python3 -I tools/test_f17_check.py)",
+   "prints": "21 lines 'FAIL <name>: <reason>' and last line 'FAILED 21'"
+  },
+  {
+   "step": "Step 2 — Key format, selection, plan",
+   "command": "{PY} tools/test_f17_check.py ; {PY} tools/f17_check.py plan",
+   "prints": "'FAILED 10'; plan exits 0 and its last line is 'TOTAL BYTES 0'"
+  },
+  {
+   "step": "Step 3 — Readers",
+   "command": "{PY} tools/test_f17_check.py",
+   "prints": "'FAILED 9'"
+  },
+  {
+   "step": "Step 4 — Run mode and result file",
+   "command": "{PY} tools/test_f17_check.py",
+   "prints": "'FAILED 1'"
+  },
+  {
+   "step": "Step 5 — Evaluate and control",
+   "command": "{PY} tools/test_f17_check.py",
+   "prints": "'OK' (exit 0)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_09a_python (the ticket gives no command line; I would guess: ctest --test-dir build/f16-writer -R \"^f17_09a_python$\", after a cmake re-configure that picks up tests/f17/09a.cmake, which the ticket does not say how to get) and {PY} tools/f17_check.py plan",
+   "prints": "ctest passed; plan exit 0 (no printed text stated here)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Where the fake application writes its marker file (path, or option/env var that names it): 'it creates a marker file' with no location; test_09a_gpu_busy_starts_nothing and the 'no marker file' assertion cannot be written without it",
+  "Default number of files of the fake's --fake-frames when the option is absent (sequence keys of other tests)",
+  "tools/f17_thresholds.json does not exist in the tree (ticket 00b generates it; 00b is not in blocked_by): handled by the 'absent file gives {}' rule, but no test of the 'bad thresholds file' exit 2 or of the entry-without-value rule is listed",
+  "No test names any assertion for evaluate mode (copy of binary/binary_sha256, missing key folder = capture-failed, status-file judgement): step 5 has only the control test as Green",
+  "Exact name-character rule for key names (a '/' or ':' in a name would escape OUT/K); only control names have a regex",
+  "Contents of review 09a-r2 m1 (cited in a mutant) not readable; the mutant text itself is self-contained so not blocking"
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "test_09a_process_control_is_judged_by_its_exit: run a control that declares expect_exit 1 with expected exit 0: the fake application's exit 1 makes the key capture-failed instead of green",
+   "reading_a": "Per 'State of a key', capture-failed covers only the main run and capture controls; a process control that fails run_checked is recorded fails_gate false, so under the mutant the key is 'non-discriminating' (exit 3), not capture-failed (exit 6): the mutant's stated outcome cannot happen",
+   "reading_b": "A failed process control also makes the key capture-failed (then the State list is incomplete). I would assert exit 3 / non-discriminating and the recorded fails_gate false."
+  },
+  {
+   "quote": "test_09a_gpu_busy_starts_nothing: ignore GpuBusy and continue: the fake application writes its marker file and the run exits 0",
+   "reading_a": "The mutant ignores only the GpuBusy of gpu_lock.hold: the per-process guard (running_gpu_processes, same busy ps file) then still refuses with exit 4 before any process, so the test would NOT fail",
+   "reading_b": "The mutant removes both the hold and the per-process guard; then it fails. The ticket says the per-process guard is untested here, which makes reading a the likely killing gap."
+  },
+  {
+   "quote": "test_09a_plan_starts_no_process: call the capture function in plan mode: with a binary path that does not exist the command exits 6 instead of 0",
+   "reading_a": "The mutant plan returns the capture exit code (6) because the OSError becomes a failed run",
+   "reading_b": "Plan has no defined exit from captures; the mutant might still return 0 and the test would only be killed by marker/log files; I would also assert no log.txt and no OUT folder is created."
+  },
+  {
+   "quote": "`main` makes the path options absolute ... against the caller's working directory",
+   "reading_a": "os.path.abspath: <tmp>/out stays as the test wrote it, the expected '<tmp>/out/k/control-bad-exit/engine.pfm' matches",
+   "reading_b": "Path.resolve(): on macOS /var/folders/... becomes /private/var/..., and the expected argv lists in the owner/process-control/folder tests would not match unless the test resolves <tmp> too."
+  },
+  {
+   "quote": "`control [--keys-dir DIR] --out DIR --key KEY --control NAME`: reads DIR/results.json",
+   "reading_a": "control mode never loads the registry; --keys-dir is accepted and ignored",
+   "reading_b": "control mode loads and validates the registry first (exit 2 'registry: ...' or 'key x: ...' can come before the results lookup)."
+  },
+  {
+   "quote": "the sum over the printed keys / `--owner` ... the keys that `needs` adds are NOT printed and not summed",
+   "reading_a": "With --owner the needed keys are also left out of --argv-json and of the run order",
+   "reading_b": "Only RUN/CONTROL/BYTES printing skips them but --argv-json (which covers 'the selected keys') includes them; the test only covers a fixture without needs."
+  },
+  {
+   "quote": "load the key modules without tools/ on sys.path: the fixture module ... fails to load and the child plan exits non-zero",
+   "reading_a": "The mutant removes only the key-module path insertion, so the failure is in the fixture module",
+   "reading_b": "The runner's own top imports (run_checked, gpu_lock, f17_registry) already fail under python3 -I without the insertion, so the child dies earlier with a traceback; the test still fails but not for the stated reason."
+  },
+  {
+   "quote": "the 2026-12-17 additions to tools/f16_check.py ... touch nothing quoted here",
+   "reading_a": "I ignore non_discriminating_controls and binary_reports_order_shortfall",
+   "reading_b": "They may carry behaviour (order-shortfall check) F17 also needs; not stated."
+  },
+  {
+   "quote": "each test ... passes `--keys-dir <tmp>/keys` ... the temporary folder; test_09a_real_key_modules_are_well_formed ... fixture module zz.py whose key x",
+   "reading_a": "x collides with no key in tools/f17_keys now",
+   "reading_b": "Once later tickets register a key named x the copy raises 'defined by' a ValueError from the registry (exit 2 with a different line); the test is fragile against future modules."
+  },
+  {
+   "quote": "`planned_bytes` ... `frames` = 1 for linear ... 0 for a key with neither",
+   "reading_a": "A key with outputs [png] or [report] and no resolution has 0 bytes and no --resolution check",
+   "reading_b": "A key with png only still needs --resolution for the width/height parse; unspecified."
+  },
+  {
+   "quote": "the first in the spec's own order is named (unknown field)",
+   "reading_a": "dict insertion order of the spec",
+   "reading_b": "sorted order of field names; I take insertion order."
+  }
+ ],
+ "q6_not_doing": [
+  "No key and no evaluator are registered (tools/f17_keys/09a.py holds KEYS = {})",
+  "No launch-argument checker (09c), no smoke (09b), no thresholds file (00b)",
+  "No run on the device, no {APP}, no build",
+  "No wrapping in heavy_lock.py or gpu_lock.py; no change to tools/f16_check.py, run_checked.py or gpu_lock.py",
+  "No edit of tools/f17_keys/02.py or tools/f17_registry.py",
+  "No writing into tools/f17_keys/ from tests",
+  "No loosening of validate_spec when an existing key is refused"
+ ],
+ "q7_stops": [
+  "f17_registry.load does not return the callables of a key dict unchanged",
+  "a test passes against the stub (rewrite, do not lower the 21)",
+  "a key module already in tools/f17_keys/ is refused by validate_spec or validate_registry",
+  "the header at src/renderer/offline_reference.cpp differs from the Contracts text",
+  "run_checked fails every run of the fake for a reason not in the test",
+  "evaluate needs a field run did not store in the key folders",
+  "a test's named mutant cannot be made to fail the test (e.g. the process-control and GpuBusy mutants noted in q5)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the four files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (first red test_09a_plan_starts_no_process, all fail by value). The count is now 22 because of the evaluate test added for q4[3].",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; now FAILED 22 (q4[3] fix).",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; now FAILED 11.",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; now FAILED 10.",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; now FAILED 2.",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key.",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Done when named the ctest but no command line; conventions 'Commands in tickets' defines it, and tests/CMakeLists.txt picks up tests/f17/*.cmake through a CONFIGURE_DEPENDS glob (grep 'CONFIGURE_DEPENDS' in ticket 02).",
+   "fix": "Done when and the answer key quote `ctest --test-dir build/f16-writer -R \"^f17_09a_python$\"` after `tools/f16_build.sh f16-writer`, whose configure step picks up tests/f17/09a.cmake through ticket 02's glob."
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the marker file the GpuBusy test asserts absent had no location: the test could not be written without asking.",
+   "fix": "the fake first appends json.dumps(sys.argv[1:]) to `fakeapp.marker` beside itself (`<tmp>/fakeapp.marker`, path from os.path.abspath(__file__)); the GpuBusy test and its mutant name that file."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "--fake-frames had no default; only the sequence test passes it explicitly.",
+   "fix": "'as many files as its own option --fake-frames says, default 0'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "severity": null,
+   "why": "the thresholds format and the absent-file rule are defined in the Evaluator contract (the file comes from ticket 00b; absent gives {}); a rule without its own test is not a symbol defined nowhere.",
+   "fix": null
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "evaluate is fully specified but no test covers it, so a wrong evaluate passes the suite.",
+   "fix": "new test test_09a_evaluate_judges_the_status_files (run green, rewrite <tmp>/out/k/log.txt.status.json with passed false, evaluate exits 6 with k capture-failed and binary copied); mutant: evaluate ignores the status files or reruns. Evaluate now states it prints the run lines and returns run's exit rule. Counts 21 -> 22, steps FAILED 22/11/10/2/OK (python3 -I count over the JSON tests and step lists)."
+  },
+  {
+   "item": "q4[4]",
+   "defect": false,
+   "severity": null,
+   "why": "key names come from ticket-written modules and no test or registered key depends on a name rule; both readings give the same code for every key a ticket defines.",
+   "fix": null
+  },
+  {
+   "item": "q4[5]",
+   "defect": false,
+   "severity": null,
+   "why": "the mutant text is self-contained, and Contracts restates review 09a-r2 m1 in place ('The dict's argv is never the whole command').",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "under the State rules a process control that fails run_checked is fails_gate false, so the key is non-discriminating (exit 3), not capture-failed: the named mutant outcome could not happen.",
+   "fix": "mutant restated: exit 3 with 'non-discriminating k' instead of exit 0 with 'green k'; Contracts states that a process control whose exit differs is fails_gate false, never capture-failed, and describes the test (key k of process_control_keeps_the_key_argv, run, asserts exit 0, 'green k', record {fails_gate: true, source: process})."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "gpu_lock.running_gpu_processes reads the same F16_GPU_LOCK_PS_FILE (tools/gpu_lock.py _ps_text), so a mutant that ignores only hold's GpuBusy is still refused with exit 4 by the per-process guard and the test passed.",
+   "fix": "the test also asserts a first stderr line starting 'GPU busy: ' and no line starting 'refusing to start'; the mutant is restated as catching hold's GpuBusy (first stderr line 'refusing to start k: ')."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "plan has no capture state, so a mutant that calls the capture function could keep exit 0; the test needed an observable that does not depend on the exit.",
+   "fix": "the test passes --out <tmp>/out and asserts no folder <tmp>/out (run_checked line 'log.parent.mkdir(parents=True, exist_ok=True)' runs before Popen); mutant restated."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "resolve() on macOS rewrites /var to /private/var and the expected argv lists would differ; a writer sees it at the first green run.",
+   "fix": "main uses os.path.abspath, never Path.resolve; a tempfile.mkdtemp() <tmp> stays as written."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the control mode text read only results.json while 'every mode calls validate_registry' said otherwise; no test depends on it.",
+   "fix": "control: 'after the registry load and checks that every mode does (a registry error is exit 2 with its line before the file is read)'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "with --owner the --argv-json content for keys added by needs was unstated.",
+   "fix": "the file holds one entry per printed RUN and CONTROL line, in printed order, so needed keys of other owners are absent."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "without the insertion the runner's own imports fail first; the test still fails, but the mutant named the wrong cause.",
+   "fix": "mutant restated: ModuleNotFoundError of the runner's own import of run_checked (or of the fixture's import f17_registry) and no KEY line."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket excludes reading b: the 2026-12-17 additions 'touch nothing quoted here' (both functions exist: tools/f16_check.py def non_discriminating_controls, def binary_reports_order_shortfall).",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a later key named x would turn the expected line into a registry error.",
+   "fix": "fixture key renamed zz-no-gate in the test, its mutant and Step 1."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "png-only key: the table requires --resolution only with linear or sequence, but planned_bytes did not say it skips the parse.",
+   "fix": "'such a key returns 0 without reading --resolution, which it need not hold'."
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "'the first in the spec's own order' is the dict's insertion order; it excludes sorting.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and Contracts.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "all six stops of the key found; the extra stop (an unkillable mutant) is fixed by q5[0] and q5[1].",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 3 blocking, 10 minor fixed"
+}

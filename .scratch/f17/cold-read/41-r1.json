@@ -1,0 +1,244 @@
+{
+ "id": "41",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/cube_lut.h",
+  "tests/f17/test_cube_lut.cpp",
+  "tests/f17/41.cmake"
+ ],
+ "q2_first_red_test": "All nine doctest cases at once against the stubs (Step 1), starting with 'F17 41: a two-per-axis identity parses with the red index fastest': parseCubeLut stub returns false, so CHECK(parse(...)) fails. Every case holds a check the stubs fail (accepting cases get false, refusing cases get an empty error, half(1.0) is 0 not 0x3c00, packed size 0 not 32, cubeLutEngineSize(17) false).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stubs and tests (red)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 41:*\" (after tools/f16_build.sh f16-writer)",
+   "prints": "ticket says 'test cases: 9 | 0 passed | 9 failed'; real doctest pads the numbers (width = digits of max(cases, assertion count)), so the line will be 'test cases:  9 |  0 passed |  9 failed | 0 skipped' or similar, not the literal text"
+  },
+  {
+   "step": "Step 2 - The parser",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 41:*\"",
+   "prints": "ticket says 'test cases: 9 | 7 passed | 2 failed'; same padding caveat; the 2 failures are the half and packing cases"
+  },
+  {
+   "step": "Step 3 - Half and packing",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 41:*\"",
+   "prints": "ticket says 'test cases: 9 | 9 passed | 0 failed'; same padding caveat"
+  },
+  {
+   "step": "Done when 1",
+   "command": "{TESTS} -tc=\"F17 41:*\"",
+   "prints": "exit 0, 9 passed, 0 failed"
+  },
+  {
+   "step": "Done when 2",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_41_doctest$\"",
+   "prints": "Passed (ticket does not state the command; taken from conventions; a cmake reconfigure is needed first so the glob picks up 41.cmake, not stated)"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "reports `test cases: 9 | 0 passed | 9 failed` / `9 | 7 passed | 2 failed` / `9 | 9 passed | 0 failed`",
+   "reading_a": "the line must match these characters exactly",
+   "reading_b": "doctest pads each number to the digit width of max(test cases, assertions) (doctest.h, totwidth/passwidth), so with more than 9 assertions the line reads 'test cases:  9 |  ...'; only the counts matter. The 'Stop if fewer than 9 failed' rule should say 'compare the numbers, ignore padding'. I will read the counts."
+  },
+  {
+   "quote": "any finite number is accepted (rule 3: strtof consumes it entirely and the value is finite)",
+   "reading_a": "finite as a float: '1e39' is refused, because strtof returns inf",
+   "reading_b": "finite as a double like the Python emulation (float('1e39') is finite there, so the emulation would print ok): the C++ code and the emulation disagree on values between 3.4e38 and 1.8e308. I implement reading_a (strtof + isfinite as written) and no test covers it."
+  },
+  {
+   "quote": "Every other line is split into tokens at runs of spaces and tabs.",
+   "reading_a": "only ' ' and '\\t' separate tokens, so a stray '\\r' (for example '\\r\\r\\n', or a lone-CR file) stays in the last token and the line is refused",
+   "reading_b": "any whitespace separates tokens as in the Python emulation (str.strip(' \\t') then str.split() also drops \\r, \\v, \\f): the emulation accepts '1 0 0\\r' after the one CR strip. I implement reading_a; the contract and its emulation differ on this input and nothing tests it."
+  },
+  {
+   "quote": "On failure `parseCubeLut` returns `false`, sets `error`, and leaves `out.size == 0` and `out.rgb` empty.",
+   "reading_a": "out is reset at entry (size 0, rgb cleared, domain back to defaults) and cleared again on every failure path, including when `out` held a previous table",
+   "reading_b": "out is only guaranteed empty when it was empty before the call. The domain fields on failure are not stated. No test checks out.size == 0 or rgb.empty() after a refusal, nor a reused `out`, so a mutant that leaves a partial table passes every test."
+  },
+  {
+   "quote": "Derived files, each built in the test from `kIdentity2` by one named edit",
+   "reading_a": "write a small helper (replace line n / insert after line n / drop line n / append / replace every \\n) that edits kIdentity2 by 1-based physical line number",
+   "reading_b": "write each derived file as its own literal. The ticket does not say; the edit descriptions use line numbers of kIdentity2, and 'insert after line 8' in kMixed uses the numbering of the original text. I use the helper. 'an empty line after the line `1 1 0`' (kMixed) is a second edit, so kMixed is one edit plus one more."
+  },
+  {
+   "quote": "`kIdentity2` (14 lines; line 6 is empty; ...) ... (C++ raw string literals; each line ends with `\\n`)",
+   "reading_a": "the raw literal starts right after R\"( with the line '# identity, two entries per axis' and ends with '1 1 1\\n' (14 newlines, checked)",
+   "reading_b": "a raw literal written with R\"(\\n...)\" gets a leading blank line and shifts every line number by one. I use reading_a. The delimiter and the way to avoid a leading newline are not said."
+  },
+  {
+   "quote": "Messages ... duplicate <KEYWORD> / <KEYWORD> expects three finite numbers / keyword after the table data / table line before the size",
+   "reading_a": "these messages are part of the contract and are implemented as written",
+   "reading_b": "no test case checks them (duplicate keyword, DOMAIN line with 2 or 4 numbers or a non-number, keyword after the table, a table line before LUT_3D_SIZE, an empty text, a bad table line other than kHex, inverted domain found at end of text). A mutant that removes any of these checks survives. I implement them from the grammar but cannot prove them."
+  },
+  {
+   "quote": "Step 1: every 'is refused' case checks BOTH that the parse returns `false` and that `error` contains the message",
+   "reading_a": "contains = substring match of the whole text of the table row, including 'cube: line <n>: ' with the literal line number",
+   "reading_b": "contains only the tail without 'cube: line n:'. The Steps say 'the exact message of Contracts', so I use the full row with the literal n."
+  },
+  {
+   "quote": "`cubeLutHalf`: ... a magnitude of 65520 or more ... (and infinities and NaN) returns the largest finite half with the sign",
+   "reading_a": "NaN with sign bit set returns 0xfbff (the reference code gives sign | 0x7bff)",
+   "reading_b": "NaN could be mapped to 0 or a NaN half. The reference code decides reading_a; no test covers NaN, infinity or -65520, only 1.0e6f is tested."
+  }
+ ],
+ "q6_not_doing": [
+  "no file reading, no GPU object, no 3D texture upload, no throw for non-engine sizes or non-unit domains (ticket 45)",
+  "no shaper or lookup maths (ticket 42), no Python parser (ticket 40)",
+  "no 1D table support, no LUT_3D_INPUT_RANGE or other vendor keywords",
+  "no edit of CMakeLists.txt, tests/CMakeLists.txt, or any file outside the three owned files",
+  "no value-in-domain check on table values (former rule 6)",
+  "no run of {APP}, no GPU process, no edit of docs/ROADMAP.md ticks"
+ ],
+ "q7_stops": [
+  "f17_add_doctest unknown to CMake (ticket 02 not merged; it is merged in this tree, so not expected)",
+  "the red run reports fewer than 9 failed cases: report the case that passes against the stubs",
+  "a literal file and its expected message cannot both hold under the grammar: report file, message the code gives and the emulation line it contradicts",
+  "a word of the computed half list cannot be reproduced by round-to-nearest-even",
+  "the build needs a .cpp in the core library or an edit of a file I do not own"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key's three files",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (first red case, every case fails against the stubs); the key's count changed from 9 to 15 with the new cases",
+   "fix": "answer key and Red now state 15 failed cases of 15, numbers per R14"
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Done when 1 (counts updated to 15 with the new cases)",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "the ctest command is the conventions.md 'Commands in tickets' resolution; no reconfigure is needed: tests/CMakeLists.txt globs tests/f17/*.cmake with CONFIGURE_DEPENDS (file(GLOB F17_TEST_REGISTRATIONS CONFIGURE_DEPENDS ...))",
+   "fix": "Done when 2 now quotes the ctest command and the CONFIGURE_DEPENDS glob (clarity only)"
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "no missing symbol reported",
+   "fix": null
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "nothing reported",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the reader read the counts; a writer comparing the literal line in the Stop if of step 1 could stop on padding alone; conventions R14 (2026-12-20) settles it",
+   "fix": "Red, both Greens, Stop if, Done when 1 and the answer key state three numbers (15/0/15, 15/13/2, 15/15/0) and cite R14: compare the numbers, ignore padding and the skipped field"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the contract said strtof + isfinite (float) while the emulation, declared 'the reference reading of the rules' by the Stop if of step 2, tested a double: a writer following the emulation writes strtod and no test tells them apart (1e39)",
+   "fix": "rule 3 now states finiteness of the float returned by std::strtof (never strtod or a double; 1e39 -> HUGE_VALF -> not a number, 3.4e38 is a number; errno not consulted, underflow accepted; the float is stored); the emulation's num() uses struct.pack('<f') (OverflowError = not finite); new files kDomainHuge, kHuge (refused) and kFloatMax (accepted, rgb[3] == 3.4e38f) re-derived with python3 -I <file>; control: the former emulation prints ok for kDomainHuge and kHuge"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the contract split at spaces and tabs only while the emulation used str.split() (any whitespace): the two accept '1 0 0\\r' after the single CR strip differently, and nothing tested it",
+   "fix": "rules 1 and 3 now say only 0x20 and 0x09 separate and are stripped (never std::isspace; a second \\r stays in the last token); the emulation splits with re.split('[ \\t]+'); new file kTwoCr (line 8 = '1 0 0\\r\\r') -> 'cube: line 8: a table line expects three finite numbers'; control: the former emulation prints ok for kTwoCr"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "whether out is reset on entry was undefined and no test checked out after a refusal: a streaming parser that leaves a partial table, or one that keeps a reused out, passed every test",
+   "fix": "Contracts: on entry out = CubeLut{} and error.clear(); on failure error is assigned exactly one message and out equals CubeLut{} (size 0, rgb empty, default domains). New case 'F17 41: parseCubeLut resets out and error on entry' (pre-filled out.size 5, rgb of 3 floats, domainMin[0] -1, error 'stale'; kSeven -> false, exact message, size 0, rgb empty, domainMin[0] 0; kIdentity2 -> true, error empty, size 2, 24 floats)"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "helper or literals was not said and 'one named edit' was false for kOutside, kWide and kMixed; the line numbering of kMixed's second edit was ambiguous only in wording (the content 'after the line 1 1 0' fixed it)",
+   "fix": "Derived files: built by one file-local static helper of test_cube_lut.cpp, the C++ twin of the emulation's edit(): replacements, removals and insertions by line numbers of kIdentity2 (never of an edited text), appended line last, every line joined with a following \\n, ordinary string literal arguments; kMixed = two insertions after lines 8 and 10; the emulation's edit() now takes the same arguments (the file prints 'kMixed old-construction equal True')"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'14 lines; line 6 is empty' and the emulation's ID already exclude a leading newline, but the start of the raw literal was not written",
+   "fix": "Literal files: kIdentity2 is the only literal, its text starts with '#' right after R\"( (no newline between) and ends with '1 1 1', one newline, then )\""
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "no case checked duplicate keyword, bad DOMAIN line, keyword after the table, table line before the size, empty text, inverted domain at end of text or a bad table line other than kHex: mutants removing those checks survived",
+   "fix": "five new cases with derived files and messages re-derived by the emulation: duplicates (kDupTitle line 3, kDupSize line 4), bad DOMAIN lines (kDomainTwo, kDomainFour, kDomainWord, kDomainHuge), table numbers (kHuge, kTwoCr, kTwoNumbers refused, kFloatMax accepted), keyword after the table / table before the size (kLateTitle line 15, kSizeLate), empty text and header only (kEmpty, kHeaderOnly 'found 0', kInvertedHeader inverted at end of text); with the reset case 15 cases, red 15/0/15, step 2 15/13/2, green 15/15/0 (R14)"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "the text excludes reading_b: 'Messages (the tests compare sub-strings; <n> is the line number ...)' and every derived-file bullet gives the full message with its literal line number; the reader chose the intended reading",
+   "fix": "Step 1 now spells it out: sub-string test of the whole row, 'cube: line <n>: ' included (clarity only)"
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "the text excludes reading_b: '(and infinities and NaN) returns the largest finite half with the sign, 0x7bff or 0xfbff', and the reference algorithm agrees",
+   "fix": "hardening: the half case also checks -65520.0f -> 0xfbff, infinity -> 0x7bff, quiet NaN -> 0x7bff, computed by a stdlib port of the reference algorithm in the emulation file (it reproduces the eleven struct 'e' words)"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope and the Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the key's four stops are all found; the fifth (a core .cpp or an unowned file) is the general ownership rule",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 4 blocking, 3 minor fixed"
+}

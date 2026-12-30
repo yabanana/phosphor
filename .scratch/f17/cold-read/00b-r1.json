@@ -1,0 +1,366 @@
+{
+ "id": "00b",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/phase_status.py",
+  "tools/test_phase_status.py",
+  "tests/f17/00b.cmake",
+  "tools/f16_gates.py",
+  "tools/f17_thresholds.json"
+ ],
+ "q2_first_red_test": "Step 1: stub tools/phase_status.py (every command accepted, prints nothing, writes {} to --out, exit 0) plus tools/test_phase_status.py with the 15 tests. Run `python3 -I tools/test_phase_status.py`: expected last line FAILED 15 (no state/problem/stale/uncovered lines, argv-json is {}, complete/check-manifest/check-thresholds exit 0 instead of 1, no FUS-0 entry, f16_gates.run_gates/wrapped reject the phase keyword with TypeError -> 'no phase parameter'). I would add sys.path.insert of the tools folder in the test myself, because -I does not add it (not stated).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "FAIL lines then FAILED 15 (red); registered as ctest f17_00b_python via f17_add_python(00b stdlib tools/test_phase_status.py)"
+  },
+  {
+   "step": "Step 2 — Phase parameter in the gate runner",
+   "command": "python3 -I tools/f16_gates.py --self-test; python3 -I tools/f16_gates.py --phase f16 --ticket 01a --dry-run; python3 -I tools/test_phase_status.py",
+   "prints": "self-test exit 0, line starting 'f16_gates: '; dry-run: two lines per gate with 'heavy_lock.py run --weight', same as without --phase; test script FAILED 14"
+  },
+  {
+   "step": "Step 3 — States",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "FAILED 9"
+  },
+  {
+   "step": "Step 4 — Manifest",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "FAILED 1"
+  },
+  {
+   "step": "Step 5 — Pending registry",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "OK"
+  },
+  {
+   "step": "Step 6 — Run on the real tickets",
+   "command": "python3 -I tools/phase_status.py manifest --phase f17 --out <scratch file>; python3 -I tools/phase_status.py status --phase f17; python3 -I tools/phase_status.py thresholds --phase f17 --out tools/f17_thresholds.json; python3 -I tools/phase_status.py check-thresholds --phase f17 tools/f17_thresholds.json",
+   "prints": "all exit 0; uncovered = L2/L3 gates without argv; one status line per code/gate ticket (the exact 'code or gate kind' set is not defined); commit tools/f17_thresholds.json"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest -R f17_00b_python (needs a build, I would not run it); python3 -I tools/f16_gates.py --self-test",
+   "prints": "OK (15 tests); self-test exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "builds dict and base for phase_brief.brief_block(ticket, base, builds, phase): the manifest calls it but the ticket never says which builds {'writer','reference','debug'} or which base to pass. Merged defaults are build/f16-writer, build/f16-reference, build/f17-debug (phase_brief.main) and the base is baked only into the brief, not into gates. check-manifest compares row cmd with the brief on the phase branch, so the builds must equal those used by `phase_brief render`: not stated (no --writer-build etc. options on phase_status.py either).",
+  "Exit code / handling of phase_brief.Refused (e.g. 'argv without control_argv', placeholder unknown) raised by brief_block inside manifest/check-manifest: 00a maps Refused to exit 1 and UsageProblem to 2; 00b says only 'exit 2 on usage error or unreadable ticket' and 'exit 1 with one line per problem' for check-manifest. Refused is not mapped. Also brief_block prints 'gate X: no argv ...' to stderr for every argv-less gate; the ticket does not say whether manifest must suppress it.",
+  "Weight rule mismatch: ticket says 'weight 2 only for a ticket that needs quiet-window', merged brief_block gives 2 only when quiet-window AND gate level in (L2, L3), else 1. Also brief_block output carries no 'level' or 'needs'; the row's level/needs must come from the ticket (assumed). brief_block's gate entry has weight always, 'timeout' and 'expect_regex' only when present: a row key for an absent optional is not defined (null? omitted?) although 'absent equals absent' is stated for the brief comparison.",
+  "Where the gate runner gets the repo for result.json 'head' (`git rev-parse HEAD` of --repo): run_gates(brief, out, only, tools, runner=None, cwd=None) has cwd, not repo, and the ticket adds only the `phase` keyword; evaluate/run_one/wrapped have no repo/cwd at all. With the in-process test (cwd=None, fake runner) which repository is HEAD taken from? Not defined.",
+  "Fixture/format of a brief for check-manifest on the phase branch: f16_brief.read_from_phase validates (wave, 40-hex base, allow, red, tests ...) so the test must commit a valid json f16-brief to .scratch/zz/briefs/<id>.md; the ticket does not say how (hand-written vs phase_brief.render, which needs .scratch/zz/writer-rules.md at the base).",
+  "Output formats not defined: `status` line layout for problems ('<id> <state>' then how problems are printed), `status --json` list shape (keys), `pending` exact line (`<state> <id> owner <ticket>` ok) and which kinds count as 'code or gate kind' for Step 6 ('kind' values other than planning/decision/spike).",
+  "Smoke record fields and the smoke state: smoke.json `passed`/`commit` come from ticket 09b which is not in the tree (given in 00b text, so see q4b); 'newest merge commit of T or one of its descendants' needs a rule for choosing among several merges.",
+  "Test-side imports: no statement that tools/test_phase_status.py (and tools/phase_status.py) must put the tools folder on sys.path before importing phase_brief, f16_brief, f16_gates, phase_status. `python3 -I` (the f17_add_python command and the {PY} red command) does not add the script directory, so `import f16_gates` fails with ModuleNotFoundError unless the file does sys.path.insert(0, Path(__file__).resolve().parent) as tools/test_phase_brief.py and phase_brief.py do. The ticket is silent; I would add it, otherwise the red count would not be 15 but a collection error."
+ ],
+ "q4b_from_blockers": [
+  "smoke record `build/<P>-smoke/<T>/smoke.json` with `passed` and `commit` (ticket 09b): fields given in 00b's own text, but 09b's definition (file not read, may not exist) is the authority",
+  "f17_add_python(<id> <stdlib|numpy> <script> [<stem>]) -> ctest f17_<id>_python: exists in tests/CMakeLists.txt (02, merged), so not missing",
+  "tools/f17_check.py plan --argv-json (ticket 09a): only named, 00b does not call it"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "A command is a GPU command when its first three elements are `python3`, `-I`, `tools/gpu_lock.py` ... or when it holds the element `--wait-lock`",
+   "reading_a": "for a --wait-lock command there is no prefix to strip: wrap it as heavy_lock, `--`, gpu_lock env F16_GPU_LOCK_FILE=..., run_checked ..., `--`, the full command unchanged",
+   "reading_b": "the 'three prefix elements' are always dropped, so a --wait-lock command (no prefix) would lose its first three real elements; or the --wait-lock case is wrapped as today"
+  },
+  {
+   "quote": "`python3 -I tools/gpu_lock.py env F16_GPU_LOCK_FILE=<record dir>/gpu.lock`",
+   "reading_a": "`env` is the /usr/bin/env program run by gpu_lock.main (which takes the shared lock and runs CMD...): valid and matches gpu_lock.py's real CLI",
+   "reading_b": "a new 'env' subcommand of gpu_lock.py (none exists; ticket forbids touching it); the existing wrapper uses sys.executable and str(tools/...) not literal 'python3'/'tools/gpu_lock.py', so test comparison of 'element tools/gpu_lock.py comes before run_checked.py' must be by basename, not literal"
+  },
+  {
+   "quote": "weight 2 ... the heavy lock holds the shared file; For a GPU command of weight 1 `wrapped` builds ...",
+   "reading_a": "GPU-command rule applies only when weight==1; weight-2 GPU commands keep today's line, test compares phase='zz' vs 'f16' only for weight 1",
+   "reading_b": "the prefix is also stripped from weight-2 commands (the prefix is only ever written for weight 1 by brief_block, so moot, but unstated)"
+  },
+  {
+   "quote": "a ticket without a level-L2 gate skips this state (smoked) ... a ticket without any gate is `verified` as soon as the states before hold",
+   "reading_a": "fixture gates BLM-9/BLM-10 must be non-L2 (L1 etc.) for test_00b_two_rows... to expect verified without a smoke.json",
+   "reading_b": "fixture gates are L2/L3 and the test writes a smoke.json; the ticket gives no gate levels for BLM-9, BLM-10, DOF-1, FUS-0 (only 'one L2 and one L3' in the manifest test)"
+  },
+  {
+   "quote": "the ready record's `head` equals the second parent of one of them",
+   "reading_a": "any one merge commit of T qualifies (several merges allowed)",
+   "reading_b": "the newest merge; an older merge's second parent matching would then be stale, giving 'ready record head differs from the merged head'"
+  },
+  {
+   "quote": "`smoked` | ... `commit` equal to the newest merge commit of `T` or one of its descendants on the phase branch",
+   "reading_a": "newest by first-parent order (git log first line)",
+   "reading_b": "by commit date; also 'descendant' = reachable via git merge-base --is-ancestor, on the first-parent line or any"
+  },
+  {
+   "quote": "rows ... Order: rows of tickets without `quiet-window` first, then the others; inside each group by the ticket's dependency depth ... then ticket id, then the position of the gate",
+   "reading_a": "ticket id compared as string ('12' < '13' < '22', '08a' sorts after '08' and before '09')",
+   "reading_b": "numeric then suffix; ids such as 00a, 09b, 8x make the two readings differ; `row` numbering n starts at 0 or 1 is also unstated"
+  },
+  {
+   "quote": "stale row: <gate> (a row whose `cmd` differs from the recomputed one)",
+   "reading_a": "compare only cmd",
+   "reading_b": "compare the whole row (control, weight, expect_*, timeout, run); the mutant test only covers cmd"
+  },
+  {
+   "quote": "`uncovered: <gate> (ticket <id>): no row` ... a manifest with the row of DOF-1 deleted",
+   "reading_a": "also reported when the file has an extra row for a gate not in the tickets (no line defined for it)",
+   "reading_b": "only missing rows are reported, extra rows ignored; no `unknown row` message is defined"
+  },
+  {
+   "quote": "`check-manifest` ... `pending: <id> is <waiting|due>`",
+   "reading_a": "waiting entries too make check-manifest exit 1 (literal)",
+   "reading_b": "only due; also `pending` command exits 1 only on due while check-manifest line lists waiting: contradictory with a normal mid-phase state where every pending is waiting"
+  },
+  {
+   "quote": "the argv of `--argv-json` ... `<gate>` or `<gate>#control`; first element, after the optional three-element prefix, is the resolved `{APP}` or `{APP_DEBUG}`",
+   "reading_a": "compare against the resolved binary strings of the builds dict (needs the same builds as the manifest, see q4)",
+   "reading_b": "match on the unresolved placeholder in the ticket's argv[0]; both give the same entries only if builds are known"
+  },
+  {
+   "quote": "`gates.json` is not read ... `result.json` ... `status` `green` ... `head` ... is not judged",
+   "reading_a": "a stale result.json from an older commit still counts as verified (stated)",
+   "reading_b": "none, but the tool then reports verified on results of a different head; fine by statement"
+  },
+  {
+   "quote": "test_00b_two_rows... runs BLM-9 then BLM-10 'with a fake runner that writes the record.json and log.txt a passing gate and a failing control leave'",
+   "reading_a": "reuse the fake runner of f16_gates.self_test (it indexes cmd[2] and 'inner = cmd[cmd.index(--no-exit-marker)+2:]', keyed by inner[0])",
+   "reading_b": "write a new one; with the weight-1 GPU wrapping the command layout changes (extra gpu_lock elements), so the self-test's `cmd[2]` indexing is only valid for non-GPU cmds"
+  },
+  {
+   "quote": "the unchanged gate runner accepts no `phase` argument (the two runner tests catch the `TypeError` and report `no phase parameter`)",
+   "reading_a": "each of the two tests catches TypeError and counts as one FAIL (total 15)",
+   "reading_b": "a test that errors with another exception earlier (e.g. missing import from a sys.path omission) would also be a FAIL, so FAILED 15 holds but for the wrong reason"
+  }
+ ],
+ "q6_not_doing": [
+  "no change to tools/f16_battery.py or its pending.json, no reuse of its 6000-line driver",
+  "no run of a manifest row, no triage (ticket 95), no TOTAL BYTES sum",
+  "no launch-argument checker (09c), no smoke record (09b), no planning-state commands (phase_plan.py)",
+  "do not widen the merge-subject expression if phase/f17 subjects do not match; do not edit f17_thresholds.json by hand",
+  "no builds, ctest, GPU processes; no write in the real .scratch/f17/tickets from tests",
+  "do not touch tools/f16_gates.py behaviour for phase f16 (byte-identical command lines)"
+ ],
+ "q7_stops": [
+  "a test needs the real .scratch/f17/tickets/ files to pass, or a test passes against the stub",
+  "f16_gates self-test builds its fixture brief through a path the new phase parameter changes",
+  "a merge commit of a ticket on phase/f17 does not match `^<T>: merge( .*)? \\(written, not verified\\)$` (report subjects found)",
+  "brief_block returns a gate whose cmd still contains a placeholder",
+  "a fixture needs an F16 pending trigger form other than {file, regex} / {merged}",
+  "phase_brief.load_ticket refuses a real ticket file (report file and message)",
+  "red count differs from FAILED 15 / 14 / 9 / 1 at the named steps"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the five files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "red FAILED 15 matches the key; the sys.path remark is triaged as q4[7]",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 15/14/9/1/OK and Done when match the key; 'code or gate kind' is q4[5]",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "check-manifest compares row cmd with the brief; brief_block(ticket, base, builds, phase) was called with unnamed builds/base, so a writer could resolve {APP} differently from `phase_brief.py render` (main defaults build/f16-writer, build/f16-reference, build/f17-debug: grep of tools/phase_brief.py) and every launched gate would be a stale brief",
+   "fix": "Manifest: rows from brief_block(ticket, '0' * 40, BUILDS, P), BUILDS module constant = the render defaults, no build option; base fills only the unread base field; argv-json binary strings named; fixture brief uses the same literal BUILDS in the test"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "phase_brief.Refused (00a exit 1) was unmapped in manifest/check-manifest; no test covers it",
+   "fix": "manifest: no file, 'refused: <ticket id>: <message>' on stderr, exit 1; check-manifest: problem line 'refused: ...'; Command line: exit 1 on Refused; brief_block's stderr 'no argv' note left as is"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket said weight 2 for any quiet-window ticket; merged brief_block: `weight = 2 if quiet and gate.get('level') in ('L2', 'L3') else 1` (python3 -I check: quiet L3 -> 2, quiet L1 -> 1). Minor: the ticket already took weight from brief_block. Also level/needs source and absent optional keys undefined",
+   "fix": "weight sentence aligned with the code and R7; level from the ticket gate, needs from the ticket; expect_regex/timeout present only when brief_block holds them (never null); row numbered from 0"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "result.json head = 'git rev-parse HEAD of --repo' but run_gates(brief, out, only, tools, runner=None, cwd=None) has no repo; in the in-process test (cwd=None) the repo was undefined and a writer might add a parameter",
+   "fix": "run_gates computes head once with subprocess.run(['git','-C', cwd or '.', 'rev-parse','HEAD']) directly (not through runner), null on failure, writes result.json after evaluate; no repo parameter; the test passes cwd=str(repo)"
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "launched/stale-brief tests need a brief on phase/zz that f16_brief.read_from_phase validates (40-hex base); format and producer unstated (render needs writer-rules.md)",
+   "fix": "Step 1 'Fixture brief': '# Brief <id>' + json f16-brief fence of json.dumps(brief_block(ticket, HEAD sha, BUILDS, 'zz'), indent=1); verified with python3 -I that such a block passes f16_brief.validate"
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "status line layout for problems, status --json shape and the Step 6 ticket set were undefined (the writer writes both tests and tool, so consistent either way)",
+   "fix": "status: '<id> <state>' then '<id> problem: <text>', id string order; --json list of {ticket,state,problems,heads}; Step 6: kinds other than planning/decision/spike"
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "smoke.json fields are stated in 00b (09b defines passed and commit = git rev-parse HEAD); 'newest merge' and 'descendant' needed a rule; no test covers smoked",
+   "fix": "smoked row: newest = first matching line of the first-parent merge log; descendant = two git merge-base --is-ancestor checks"
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "sys.path insertion unstated; now fixed by conventions R13 (python3 -I sets safe_path: prints True)",
+   "fix": "Step 1 and Command line cite R13: sys.path.insert of the script folder in the test and in phase_status.py; tests run phase_status.py as a subprocess (SystemExit escapes except Exception)"
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "smoke.json fields are given in 00b's text and match ticket 09b (passed, commit = git rev-parse HEAD)",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_python is defined by merged ticket 02",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_check.py plan --argv-json is only named, not called",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "'the command without the three prefix elements' read literally for a --wait-lock command drops three real elements: wrong code, and no test caught it",
+   "fix": "wrapped removes the prefix only when the command starts with it; a --wait-lock command is copied whole; the GPU-lock test also wraps a --wait-lock command and checks its tail (test count unchanged)"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'python3 -I tools/gpu_lock.py env ...' read as a new subcommand, and literal comparison would fail against sys.executable/absolute paths",
+   "fix": "elements written as sys.executable, '-I', str(tools / 'gpu_lock.py'), 'env', F16_GPU_LOCK_FILE=...; env is the system program run as gpu_lock's CMD (its docstring); the test compares by basename"
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by 'For a GPU command of weight 1 ...' and 'Weight 2 is unchanged: the heavy lock holds the shared file'",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "fixture gate levels were unstated, so whether ticket 12 needs a smoke.json to be verified (test_00b_two_rows...) was undetermined",
+   "fix": "Step 1 'Fixture tickets': 12 has BLM-9/BLM-10 at L3 (no L2, skips smoked), 13 FUS-0 L3 quiet-window, 22 DOF-1 L2 + runner CHN-2 L3; per-test variations named"
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by 'equals the second parent of one of them'",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same as q4[6]",
+   "fix": "fixed with q4[6]"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "ticket id order and row numbering unstated; fixture ids sort the same either way",
+   "fix": "ticket id in Python string order ('08' < '08a' < '09'), row from 0"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by '(a row whose `cmd` differs from the recomputed one)'; other fields are covered by stale brief",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a row for a gate absent from the tickets had no line",
+   "fix": "it gives 'stale row: <gate>'"
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "the line lists '<waiting|due>' explicitly; check-manifest is the battery pre-flight (ticket 95b stops on a non-zero exit); added that done gives no line",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "same root as q4[0]",
+   "fix": "fixed with q4[0]: binaries build/f16-reference/phosphor and build/f17-debug/phosphor named"
+  },
+  {
+   "item": "q5[11]",
+   "defect": false,
+   "severity": null,
+   "why": "stated: head is not judged",
+   "fix": null
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "severity": "minor",
+   "why": "copying the self-test fake keyed by inner[0] cannot tell gate from control of BLM-9 (same binary); the green step would expose it",
+   "fix": "fake runner keyed by the last component of --record (gate exits 0, control 1), record.json/log.txt form given"
+  },
+  {
+   "item": "q5[13]",
+   "defect": true,
+   "severity": "minor",
+   "why": "R13 now counts any exception as FAIL; red reasons needed restating",
+   "fix": "red: with sys.path set no import error; 13 tests fail by value and 2 by the TypeError, total 15"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope and the key",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "all six key stops found; the red-count stop is implied by the steps",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 6 blocking, 11 minor fixed"
+}

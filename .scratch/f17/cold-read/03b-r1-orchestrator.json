@@ -1,0 +1,10 @@
+{
+ "id": "03b",
+ "reader": "orchestrator check in place of round 2 (the r1 blocking item was a missing test input)",
+ "date": "2026-12-20",
+ "checks": [
+  "the added argv of case 4 (--post-reference lens:4 --fixed-timestep --warmup 0 --frames 8) is the argv of the merged 03a case 'reference lens' in tests/f17/test_f17_options.cpp, which parses to PostReference::Lens and 4 samples",
+  "a mutant that writes a fixed reference or sample count into the report now differs from 'lens' and 4 in case 4"
+ ],
+ "verdict": "pass"
+}

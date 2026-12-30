@@ -1,0 +1,239 @@
+{
+ "id": "09d",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_accumulate.py",
+  "tools/test_f17_accumulate.py",
+  "tests/f17/09d.cmake"
+ ],
+ "q2_first_red_test": "test_09d_pfm_top_row_first, then the whole file: against the stub read_pfm returns a 1x1 zero image, so pixel [0,0] is not (4,5,6) and the run ends FAILED 10 (seven literal comparisons against zeros, size check sees no ValueError, gaussian and subframe tests see a validator that passes).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - stub and tests",
+   "command": "{NPY} tools/test_f17_accumulate.py",
+   "prints": "ten FAIL <name>: <reason> lines, then FAILED 10 (exit 1)"
+  },
+  {
+   "step": "Step 2 - reader, writer, mean",
+   "command": "{NPY} tools/test_f17_accumulate.py",
+   "prints": "FAILED 7"
+  },
+  {
+   "step": "Step 3 - predictions and moments",
+   "command": "{NPY} tools/test_f17_accumulate.py",
+   "prints": "FAILED 2"
+  },
+  {
+   "step": "Step 4 - validators and commands",
+   "command": "{NPY} tools/test_f17_accumulate.py",
+   "prints": "OK (exit 0)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_09d_python$\" (name from the ticket; command form from conventions.md)",
+   "prints": "passed; the ticket itself states no ctest command line, only the name"
+  }
+ ],
+ "q4_missing_symbols": [
+  "How the test imports tools/f17_accumulate.py under 'python -I': -I does not put the script folder on sys.path, and the ticket does not say whether to use importlib by path, sys.path.insert or a package import (other tests' pattern is not named in the anchors).",
+  "Names of the keys of the dict returned by moments(): only implied by the formulas (cx, cy, cxx, cyy, cxy, m2, m4, flatness, S?), never listed.",
+  "The test-runner skeleton (how tests are collected, how an exception that is not AssertionError is reported as FAIL) is not given; the ticket only describes its output lines."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "remove the size check: a 2x1 and a 1x2 frame broadcast to a 2x2 mean instead of raising ValueError",
+   "reading_a": "mean_of accumulates with a new array (acc = acc + img): the mutant broadcasts to 2x2 and the test fails as stated",
+   "reading_b": "mean_of accumulates in place (acc += img) onto a zeros_like of the first frame: numpy raises ValueError itself on the non-broadcastable (2,1,3) into (1,2,3), so removing the explicit check does NOT fail the test; the ticket does not fix the accumulation form, so the mutant claim holds only for one implementation (and order of the two frames)"
+  },
+  {
+   "quote": "`moments(image, background=0.0)` → dict",
+   "reading_a": "keys are exactly S/cx/cy/cxx/cyy/cxy/m2/m4/flatness",
+   "reading_b": "other spelling or a tuple; measure_disc and the tests read these keys, so a writer and the test file must agree and nothing fixes it"
+  },
+  {
+   "quote": "Exit 0 when `pass` is true (or the mean was written), 1 when `pass` is false, 2 for a usage error or an unreadable file.",
+   "reading_a": "a ValueError from the functions (empty weights 'no marker', size mismatch, OUT.pfm exists, bad header) is an unreadable file / usage error: exit 2",
+   "reading_b": "a ValueError of moments on the disc/segment command is a failed validation: exit 1 (ticket 37 maps it to a reason); 'OUT.pfm must not exist' has no stated exit code"
+  },
+  {
+   "quote": "`{\"diameter_px\", \"flatness\", \"centre\"}` ... prints the result dict as JSON",
+   "reading_a": "centre is a [cx, cy] list in pixel units with the pixel-centre convention (32, 32 for the fixture)",
+   "reading_b": "centre is a tuple/dict or rounded; numpy float64 values must also be converted to Python floats for json.dumps, not said; test compares centre to (32, 32) with isclose, tolerance form not stated"
+  },
+  {
+   "quote": "`segment_bias(subframes)` → `sqrt(1 − 1/n²)` for `n = subframes` ≥ 1.",
+   "reading_a": "n < 1 raises ValueError; subframes=1 gives bias 0 so expected_px = 0",
+   "reading_b": "n < 1 is not checked; the CLI --subframes 1 behaviour (a validator that expects length 0) is not discussed, nor is subframes=0 or negative"
+  },
+  {
+   "quote": "prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1)",
+   "reading_a": "any exception (KeyError on a missing 'expected_px' in the stub, ValueError) counts as a failing test and is counted in FAILED 10",
+   "reading_b": "only AssertionError is caught and another exception aborts the run with a traceback, so the red run would not print FAILED 10 (subframe test hits a KeyError against the stub's {\"pass\": True})"
+  },
+  {
+   "quote": "`inputs` being the file names in the order used; a sequence is read in name order",
+   "reading_a": "base names, sequence = every *.pfm in DIR sorted by name",
+   "reading_b": "paths as given on the command line, every file of DIR (non-.pfm included) sorted; the ticket does not say what happens to other files in the folder"
+  },
+  {
+   "quote": "or divide by the weight sum without checking it in moments: a 4x4 zero image returns NaN moments ... instead of raising ValueError",
+   "reading_a": "this is a second mutant of the same test: with the sum computed as a numpy scalar it gives NaN plus a RuntimeWarning and the test must assert ValueError to kill it",
+   "reading_b": "if the sum is a Python float (sum of a list) the division raises ZeroDivisionError, a subclass of ArithmeticError, not ValueError, so the mutant is killed for another reason; the test must be written to the numpy-scalar case and the ticket does not say which"
+  },
+  {
+   "quote": "the mean of the three one-pixel frames 1e8, 1 and -1e8 is 0.0 instead of 0.3333333333333333",
+   "reading_a": "compared with isclose rel_tol 1e-9 like the other fixtures",
+   "reading_b": "compared exactly; 0.3333333333333333 is reproducible only if the code divides by 3 after a float64 sum (multiplying by 1/3 or np.mean pairwise may differ in the last bit); the tolerance for this one test is not stated"
+  },
+  {
+   "quote": "`test_09d_point_footprint_variance_is_subtracted` ... disc fixture measures 23.880655650247846 px instead of 12.0 px",
+   "reading_a": "the test passes point_variance_px2 = 26.642857142857146 (literal from the Footprint line)",
+   "reading_b": "the test computes (cxx+cyy)/2 - 9.0 from the fixture, i.e. uses the function under test; the ticket says reference values are never computed by the function under test, but never says which value the test passes as point_variance_px2"
+  }
+ ],
+ "q6_not_doing": [
+  "No rendering, no sub-frame accumulation, no --capture-linear-accumulate run (ticket 09e and reference tickets).",
+  "No clamp of the maximum radius of D06, no bias formula for lens samples.",
+  "No cross-check of an engine capture against mean_of (withdrawn).",
+  "No tolerance defaults for validate_disc (the caller passes them).",
+  "No change to read_pfm of tools/f16_reference.py, no build, no device run."
+ ],
+ "q7_stops": [
+  "uv cannot provide numpy offline (the ctest is skipped by the configure probe): report, do not rewrite without numpy.",
+  "A test passes against the stub in Step 1.",
+  "The PFM header at the first anchor differs from 'PF\\n<w> <h>\\n-1.0\\n' (Step 2).",
+  "A fixture measured value differs from its literal by more than rel 1e-9 while the formula is the Contracts one (Step 3): report both values.",
+  "The Gaussian fixture passes validate_disc with the stated tolerances, or the 4-point fixture length differs from 11.618950038622252 by more than 1e-9 (Step 4)."
+ ],
+ "rerun_notes": "All quoted python3 -I commands and the moments program were rerun: every printed number matches the ticket exactly. Red count FAILED 10 and the intermediate counts (7, 2) follow from the stub description if all exceptions count as failures. Other mutants (float32, top row, D06 1.157142857142858, factor 2, flatness drop, abs(cxx-cyy), no shutter, bias 1.0) each give the stated wrong values and would fail their test.",
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the three files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": true,
+   "severity": "minor",
+   "why": "The key names test_09d_mean_is_accumulated_in_float64 as the first red test, but the call order of the tests was not pinned, so the reader picked another; the count FAILED 10 is the same either way.",
+   "fix": "Step 1 Do: main() calls the ten tests in the order of the JSON block; Red: 'The first FAIL line is test_09d_mean_is_accumulated_in_float64'; answer key states the JSON order."
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 10, 7, 2 and OK match the key; the ctest command line comes from conventions.md 'Commands in tickets' (resolved values added 2026-12-18).",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "How the test imports the tool under python -I was defined nowhere; any working method gives the same test results, so a writer would not build anything wrong.",
+   "fix": "Step 1 Do: copy of ticket 02's wording: the script inserts its own folder into sys.path (sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))) before import f17_accumulate, with the quoted command python3 -I -c \"import sys; print(sys.flags.safe_path)\" -> True."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The key names of moments() were only implied; no test and no other ticket reads them (tickets 27 and 37 call measure/validate functions), so spellings change no test result.",
+   "fix": "Contracts, moments: 'The dict has exactly the nine keys \"sum\" (= S), \"cx\", \"cy\", \"cxx\", \"cyy\", \"cxy\", \"m2\", \"m4\", \"flatness\", each a Python float'; Step 1 stub returns those keys."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The runner skeleton was not given: a runner that catches only AssertionError aborts on the stub's KeyError (subframe test) and the stated red FAILED 10 does not hold.",
+   "fix": "Step 1 Do: plain script, main() calls each test inside try/except Exception, reason = assertion message or '<ExceptionType>: <text>', each in a fresh tempfile.TemporaryDirectory() (ticket 02's wording)."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "With frames 2x1 then 1x2 an in-place accumulation (acc += img) raises numpy's ValueError without the explicit check, so the test did not kill its named mutant for every faithful implementation.",
+   "fix": "Fixture changed to a.pfm 2x2 then b.pfm 2x1 (width x height; 60 and 36 bytes, python3 -I command quoted), which broadcasts silently in place or not; mean_of's message is exactly 'frame <base name> is <w>x<h>, expected <w0>x<h0>' and the test requires the str 'frame b.pfm is 2x1, expected 2x2', so a numpy-raised ValueError (e.g. np.stack) also fails. JSON mutant updated."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Same defect as q4[1] (moments key names).",
+   "fix": "As q4[1]."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Exit codes for ValueErrors and an existing OUT.pfm were not stated; no test and no caller uses the CLI exit codes (tickets 27 and 37 import the functions).",
+   "fix": "Command line: exit 2 for a usage error, an existing OUT.pfm (nothing written) or any ValueError of the module (unreadable file, size mismatch, empty sequence, no marker, subframes < 1), with 'error: <str>' on stderr and no JSON; exit 1 only for a measured image that fails."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The form of centre and the conversion of numpy floats for json.dumps were not stated; tests compare centre per component either way.",
+   "fix": "measure_disc: 'centre' is the list [cx, cy] of two Python floats, same for measure_segment; every number is float(...) of the numpy value. Fixtures: each element of centre compared with isclose rel_tol 1e-9."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "segment_bias for n < 1 and n = 1 was not stated; no test depended on it.",
+   "fix": "Contracts: ValueError 'subframes must be >= 1, got <n>' when n < 1, checked before the division; n = 1 gives 0.0 (python3 -I command quoted: '0.0 3.872983346207417'). The bias test also asserts segment_bias(1) == 0.0 and the exact ValueError for 0; JSON mutant extended (dropping the check gives ZeroDivisionError)."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Same defect as q4[2]: only-AssertionError runners break the stated FAILED 10.",
+   "fix": "As q4[2]; Red also names the KeyError of the subframe test as a counted failure."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "inputs (base names or paths) and the files a sequence reads were not fixed; no test reads OUT.json.",
+   "fix": "Command line: inputs are the base names in the order used; --sequence reads every file of DIR whose name ends with .pfm, sorted by name, and ignores the others."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the ticket excludes the pure-Python reading ('numpy is imported inside the functions; images are float64 arrays of shape (H, W, 3)', so S is a numpy scalar and 0/0 gives NaN), and a ZeroDivisionError is not a ValueError, so the test fails either mutant anyway.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The tolerance for the mean literal was stated only in the Fixtures list; a reader could read an exact comparison, which multiplying by 1/3 also passes.",
+   "fix": "Reference values, float64 mean: compared with math.isclose(value, 0.3333333333333333, rel_tol=1e-9), with python3 -I command quoted: 'False 0.3333333333333333 0.3333333333333333'."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The value of point_variance_px2 passed by the test was not stated; both readings fail the named mutant (23.88 instead of 12.0).",
+   "fix": "Footprint: the test calls measure_disc(disc, point_variance_px2=26.642857142857146) with that typed literal, expects 12.0; python3 -I command quoted: '26.642857142857146 12.0 23.880655650247846'."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Out of scope items agree with the ticket's Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found every stop of the key (no offline numpy, header, fixture literal, Gaussian passes) plus the stub and 4-point stops, all in Stop if lines.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 3 blocking, 10 minor fixed"
+}

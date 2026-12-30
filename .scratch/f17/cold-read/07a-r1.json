@@ -1,0 +1,277 @@
+{
+ "id": "07a",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tests/f17/07a.cmake",
+  "tests/f17/test_post_chain_sites.cpp",
+  "shaders/post_chain.metal",
+  "src/platform/metal/post_f17_chain.cpp"
+ ],
+ "q2_first_red_test": "tests/f17/test_post_chain_sites.cpp with its 3 cases (kernel, host, wiring), registered by tests/f17/07a.cmake as f17_add_doctest(07a test_post_chain_sites.cpp). Each case REQUIREs a non-empty read of shaders/post_chain.metal or src/platform/metal/post_f17_chain.cpp; neither file exists, so the text is empty and every REQUIRE fails.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Sites test (red)",
+   "command": "{TESTS} -tc=\"F17 07a:*\"",
+   "prints": "[doctest] test cases: 3 | 0 passed | 3 failed (real doctest appends '| 0 skipped'); the ticket gives no exact full line"
+  },
+  {
+   "step": "Step 2 - The kernel",
+   "command": "{TESTS} -tc=\"F17 07a: the pre-exposure kernel*\"  and  ctest --test-dir build/f16-writer -R \"^f17_07a_msl_chain$\"",
+   "prints": "1 passed; ctest passes (the ctest command is derived from conventions.md, not stated in the step). 'the writer build still builds its shader library' has no command."
+  },
+  {
+   "step": "Step 3 - Construction, per-frame plan and upload",
+   "command": "{SYNTAX}",
+   "prints": "exit 0 (no output text stated)"
+  },
+  {
+   "step": "Step 4 - Graph declaration, encoding, capture sources",
+   "command": "{SYNTAX}; {TESTS} -tc=\"F17 07a:*\"; 'the application of the writer build links'",
+   "prints": "exit 0; test cases: 3 | 3 passed | 0 failed. The link check has NO command stated (tools/f16_build.sh f16-writer? not named)."
+  },
+  {
+   "step": "Done when",
+   "command": "ctest -R ^f17_07a_doctest$ and ^f17_07a_msl_chain$ ; {SYNTAX}; writer build",
+   "prints": "not stated beyond pass/exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "pipe::PipelineDesc kernel(const char*) is a function inside an anonymous namespace of post_processor.cpp, not callable from post_f17_chain.cpp; the ticket says 'with the description of the anchor' so I must re-type it locally (name and place of the local helper not stated). Harmless but the sites test counts '\"post_pre_exposure\"' exactly 1, so the helper must be called with the literal once.",
+  "The ticket never says which headers post_f17_chain.cpp includes (metal_context.h, upload_ring.h, <cstring>, <stdexcept>) - not a missing symbol, but not stated.",
+  "No stage-version contract: PostStage::version() exists, but stageVersions_ (std::array<u64,5>) layout 'fixture first, then stages 0..3' is only implied by the text 'versions = {fixtureStage_ ? ..., stages_[0..3]}'; matches the header, ok.",
+  "Section A step 4 calls stages_[plan_.stages[k]]->addToGraph: the stage that returns for a debug view with debugViewOnScreen=false is unspecified; consistent with B10 but the chain-side behaviour is left to the stage."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Metal syntax check of the chain host (test id, level L0)",
+   "reading_a": "a doctest case I must write and name 'F17 07a: Metal syntax check of the chain host'",
+   "reading_b": "it is the command {SYNTAX}, not a doctest; the doctest count 3 in Step 1/Done says so, but the tests list has 5 entries with 3 doctest L1 + 1 syntax + 1 ctest"
+  },
+  {
+   "quote": "makePost<N>Stage(context_, pipelines_, ` 1 ... for each <N> of Dof, MotionBlur, Bloom, DisplayOps, Fixture",
+   "reading_a": "the call text is `makePostDofStage(context_, pipelines_, s)` - the third argument is the local `s`",
+   "reading_b": "the literal could be written with `config_.request.settings` directly; both match the count, but the ticket says 'with s = ...' so s must be a local declared before the five calls"
+  },
+  {
+   "quote": "the mutant 'call makePostBloomStage(context_, pipelines_) without the settings' stops with 'no matching function for call to makePostBloomStage'",
+   "reading_a": "the exact compiler wording is clang's text for an overload set mismatch",
+   "reading_b": "clang says 'no matching function for call to' only when there is one overload; with one declaration it may say 'too few arguments to function call, expected 3, have 2' - the quoted message may not be what is printed. The doctest (count of 'makePostBloomStage(context_, pipelines_, ') would fail it anyway"
+  },
+  {
+   "quote": "`frameBlocks_.temporalParams = ` 2 (the frame's value and the reset to 0)",
+   "reading_a": "two literal assignments with exactly this spelling, and `frameBlocks_ = {}` is separate",
+   "reading_b": "a writer who writes `frameBlocks_ = {};` then `frameBlocks_.temporalParams = 0;` has 1 + 1 = 2; correct, but a comment containing the same text would make 3 - I must keep it out of comments"
+  },
+  {
+   "quote": "Section A step 3 'the member of frameBlocks_ = s.gpu' for each of the five blocks in the order of PostFrameBlocks",
+   "reading_a": "five separate allocate+memcpy pairs (chain, lens, bloom, motionBlur, displayOps)",
+   "reading_b": "a lambda/helper used five times (count of 'frameUploads().allocate(' would be 1); the test says 'at least 1' so both pass"
+  },
+  {
+   "quote": "`fixture = fixtureStage_ && fixtureStage_->present(settings)` and 'fixtureStage_ constructed only when config_.request.fixture != PostFixture::None'",
+   "reading_a": "reference-only: PostReference (lens/shutter) alone requests the chain (postChainRequested) but constructs no stage and no fixture; plan then has pre-exposure only",
+   "reading_b": "a reference should also construct something; the ticket is silent about PostReference in the host"
+  },
+  {
+   "quote": "The value in the exposure texture is the complete multiplier ... `exposure.read(uint2(0,0)).x`",
+   "reading_a": "the `exposure` TextureRef passed to addToGraph is always a valid 1x1 R16Float",
+   "reading_b": "it can be invalid when post processing/auto-exposure pass is absent; the ticket does not say what the host does with an invalid exposure ref (addPostPreExposurePass would b.read an invalid ref); the 07b caller is not specified here"
+  },
+  {
+   "quote": "The kernel ... no numeric constant other than the `0`, `1.0f` above; test 1 counts `255` 0 and `65504` 0",
+   "reading_a": "kernel text is exactly section B; 'uint2(0, 0)' contains no 255",
+   "reading_b": "a comment in the kernel mentioning 65504 or clamp( would fail the counts: comments must avoid these"
+  },
+  {
+   "quote": "`\"Post ` 0 in the host",
+   "reading_a": "no string literal starting with Post in post_f17_chain.cpp",
+   "reading_b": "the needle is the 6-char text `\"Post ` anywhere, including a comment or a std::string_view; the error texts are `F17 chain:` so fine; the stated pipeline name \"post_pre_exposure\" is lowercase so fine"
+  },
+  {
+   "quote": "Step 3 Green: `{SYNTAX}` exits 0 (before addToGraph, encodePreExposure and captureSource exist)",
+   "reading_a": "syntax-only compile does not need the member definitions, so it exits 0",
+   "reading_b": "captureSource and addToGraph undefined is fine for syntax; but the vtable/link failure only appears at Step 4 'links'"
+  },
+  {
+   "quote": "Step 1 Green: 'the red run above, recorded before either file exists'",
+   "reading_a": "green of step 1 is the red run itself",
+   "reading_b": "a typo for a real green"
+  },
+  {
+   "quote": "new kernel \"post_pre_exposure\" and shaders/pipelines.mtl4-json",
+   "reading_a": "no harvest needed: the pipeline falls back flexibly; ticket silent",
+   "reading_b": "tools/harvest_pipelines.sh / the 'pipelines script' unit test needs an update when a pipeline name is added"
+  }
+ ],
+ "q6_not_doing": [
+  "I do not edit post_f17_chain.h, the five stub files, post_processor.cpp, post.metal or post_fs (D18).",
+  "I do not call PostChain from PostProcessor::addToGraph, bind the unit exposure in Display tone map or add the graph key (07b).",
+  "I do not write any stage pass, the fixture pass or any debug-view pass.",
+  "I do not add build files or edit tests/CMakeLists.txt; I do not update shaders/pipelines.mtl4-json.",
+  "I do not run the app or any GPU process."
+ ],
+ "q7_stops": [
+  "Step 1 red run passes (the test does not read from PHOSPHOR_SOURCE_DIR).",
+  "The Metal compiler rejects a call of postChainPreExposed or postIsNaN in the kernel.",
+  "PipelineCache::request or UploadRing::allocate refuse the arguments quoted in section A, or the class in post_f17_chain.h lacks a member section A names.",
+  "The link reports a missing makePost...Stage symbol."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The four files listed are the four files of owns, as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: case 1 (kernel) is the first red, every REQUIRE fails on empty text, 3 failed of 3.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 1 prints the prefix of the doctest summary line; conventions 'Commands in tickets' defines a doctest green/red by that line, the trailing '| 0 skipped' is not compared.",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 2 named 'the writer build still builds its shader library' without a command. Not blocking: conventions give the only build tool (tools/f16_build.sh f16-writer), whose default build includes the shaders. The ctest command is the conventions form, not a defect.",
+   "fix": "Step 2 Green: 'tools/f16_build.sh f16-writer --target phosphor_shaders exits 0', with the target located at add_custom_target(phosphor_shaders in cmake/App.cmake and its shaders/*.metal glob."
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "{SYNTAX} exiting 0 is the stated green; the placeholder is resolved by conventions.",
+   "fix": null
+  },
+  {
+   "item": "q3[3] / q3[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 4 and Done when named a link check without its command (same defect ticket 07 had, triaged minor there). Not blocking: conventions name the build tool and the application target is the only executable.",
+   "fix": "Step 4 Green, Done when and the key: 'tools/f16_build.sh f16-writer --target phosphor exits 0' (add_executable(phosphor in cmake/App.cmake; add_dependencies(phosphor phosphor_shaders phosphor_probe_shaders) builds the shader library too)."
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "kernel(const char*) is in an anonymous namespace of post_processor.cpp. The ticket already wrote out its three field lines, so no symbol is missing, and case 2 counts '\"post_pre_exposure\"' 1; but where the literal goes was unstated, and a writer spelling it in both label and functions would get 2.",
+   "fix": "Section A constructor: the writer retypes kernel in an anonymous namespace of post_f17_chain.cpp and calls 'preExposure_ = pipelines_.request(kernel(\"post_pre_exposure\"));' once; the literal occurs once, matching case 2 (rules header's setProfileShaders literal is in post_chain_rules.h, not counted)."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Includes change no test or behaviour; every type section A uses names its header (pipeline_cache.h, upload_ring.h in Step 3 Stop if), and {SYNTAX} catches a missing include.",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "severity": null,
+   "why": "The reader confirms the layout matches post_f17_chain.h (std::array<u64, 5> stageVersions_, fixture first).",
+   "fix": null
+  },
+  {
+   "item": "q4[3]",
+   "defect": false,
+   "severity": null,
+   "why": "The chain side is fully stated (Section A step 5: captureSource(kPostDebugViewQuery), invalid view throws); the stage side is out of scope ('Every effect pass and every debug view (the stage tickets)').",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The third L0 entry was named like a doctest case ('F17 07a: Metal syntax check ...') and matched the -tc filter. The ticket excluded reading_a ('3 cases' in Step 1, Step 4 and Done when), so not blocking.",
+   "fix": "JSON tests entry renamed 'SYNTAX 07a: the {SYNTAX} command of steps 3 and 4 over post_f17_chain.cpp (a command, not a doctest case)'; section C states the file holds exactly three doctest cases and entries 4 and 5 are a command and a ctest. Doctest count stays 3 everywhere."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Both readings pass case 3 (the needle stops at 'pipelines_, '); the ticket says 'with s = config_.request.settings', a local.",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Checked with clang++ -std=c++20 -fsyntax-only on a reduction (one three-parameter free function, two-argument call): Apple clang prints \"no matching function for call to 'makePostBloomStage'\" with quotes, plus a 'candidate function not viable' note; not 'too few arguments'. The ticket's text lacked the quotes; the mutant also fails doctest case 3.",
+   "fix": "Mutant text: {SYNTAX} stops with an error line matching the regex no matching function for call to '?makePostBloomStage'?; the same mutant also fails case 3 (count 0 instead of 1)."
+  },
+  {
+   "item": "q5[3] / q5[7] / q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The counts of section C include comments; a comment holding a counted literal ('frameBlocks_.temporalParams = ', 65504, clamp(, '\"Post ') would change a count. Code is the same under both readings; only comment text differs.",
+   "fix": "Section C: 'The counts include comments: no comment of shaders/post_chain.metal or post_f17_chain.cpp holds a counted literal (for example ...)'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Case 2 counts 'frameUploads().allocate(' at least 1, so a helper used five times and five literal calls both pass; section A fixes the order and the five members.",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Section A excludes reading_b: stages only 'for the stages with postStageRequested(s, stage)', the fixture 'only when config_.request.fixture != PostFixture::None', 'A stage that is not requested stays a null pointer'. A reference-only request constructs nothing; the plan has the pre-exposure pass only.",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The behaviour with an invalid exposure ref was unstated. From the code: PostProcessor::addToGraph imports 'Exposure' unconditionally and its 'Exposure' pass writes it every frame (auto-exposure on or off), so the caller always has a valid ref; an invalid one read by addPostPreExposurePass is a RenderGraph::addRead setup error ('read of an invalid resource handle') and engine.cpp throws 'Failed to compile the frame graph'. Same code under both readings (the host adds no branch), so minor.",
+   "fix": "Section A addToGraph: a paragraph stating the ref is always valid (with the import line), that the host does not test it, and what the graph and the engine do with an invalid one; key line added."
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "{SYNTAX} type-checks only (no link), so Step 3 exits 0 before addToGraph is defined; the link is Step 4's check, as the reader says.",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 1 is a red-only step; its Green says the recorded red run is the step's result ('recorded before either file exists'), not a typo.",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The ticket was silent on the pipeline script. Checked: the 'pipelines script' cases of tests/test_pipeline_script.cpp compare fixed name lists, none post_pre_exposure, so they stay green; the writer build has no archive. Reading_b would have a writer run a GPU harvest. Q6 shows the reader already chose the correct reading.",
+   "fix": "Section B 'Pipeline script': no harvest here; the archive entry is row 'chain' of ticket 92b, added by tools/f17_pipeline_harvest.py add, which the device smoke of ticket 09b starts after the green smoke at the merge of 07b (orchestrator, GPU lock); never tools/harvest_pipelines.sh. Done when and key say so."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key's out-of-scope (header and stubs 07, chain construction/graph key/capture wiring 07b, fixture pass, effect passes); 'no pipeline script update' is now stated in section B.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found the four stops of the key (MSL rejection of a shared header, API signature, member missing from 07's header, stub not built) plus the step-1 pass stop.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

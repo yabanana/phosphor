@@ -1,0 +1,280 @@
+{
+ "id": "09c",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/launch_args_check/launch_args_check.cpp",
+  "tools/launch_args_check/expect_exit.cmake",
+  "tests/f17/09c.cmake",
+  "tools/testdata/launch_args/accepted.json",
+  "tools/testdata/launch_args/refused.json",
+  "tools/testdata/launch_args/malformed.json",
+  "tools/testdata/launch_args/not_json.json"
+ ],
+ "q2_first_red_test": "Step 1: all ten f17_09c_* ctest entries at once, against a stub main that prints nothing and returns 0. The seven PASS_REGULAR_EXPRESSION entries fail because stdout is empty; the three expect_exit.cmake entries fail with 'exit 0, expected 1/2/2'. First one I would look at: f17_09c_refuses_unknown_option on refused.json (regex 'REFUSED unknown: unknown option --no-such-option' finds nothing).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — fixtures, registration, stub",
+   "command": "tools/f16_build.sh f16-writer ; ctest --test-dir build/f16-writer -R f17_09c",
+   "prints": "build succeeds; '0% tests passed, 10 tests failed out of 10' (ctest does not print the 'exit 0, expected N' text unless -V or --output-on-failure is added; the ticket does not say so)"
+  },
+  {
+   "step": "Step 2 — the tool",
+   "command": "tools/f16_build.sh f16-writer ; ctest --test-dir build/f16-writer -R f17_09c ; build/f16-writer/tests/launch_args_check tools/testdata/launch_args/accepted.json",
+   "prints": "'100% tests passed, 0 tests failed out of 10'; five lines ACCEPT bench-one / ACCEPT empty / NOTE repeated: --frames occurs 2 times / ACCEPT repeated / launch args: 3 entries, 0 refused; exit 0"
+  },
+  {
+   "step": "Step 3 — usage text",
+   "command": "tools/f16_build.sh f16-writer ; python3 -I -c \"import subprocess as s;r=s.run(['build/f16-writer/tests/launch_args_check'],capture_output=True,text=True);print(r.returncode,len(r.stdout),'without the program name' in r.stderr)\" ; ctest --test-dir build/f16-writer -R f17_09c",
+   "prints": "'2 0 True'; then '100% tests passed, 0 tests failed out of 10'"
+  },
+  {
+   "step": "Done when",
+   "command": "build/f16-writer/tests/launch_args_check tools/testdata/launch_args/refused.json",
+   "prints": "exit 1; five REFUSED lines, ACCEPT still-checked, 'launch args: 6 entries, 5 refused' (the done command for the exit status itself is not stated; I would use the python -I subprocess form)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "CMakeUserPresets.json does not exist in this worktree: the preset f16-writer needs `python3 -I tools/f16_user_presets.py --worktree <wt>` first (conventions.md says it; the ticket's steps do not repeat it, so I would run it before the first build)",
+  "tools/launch_args_check/ and tests/f17/09c.cmake do not exist (expected: owned files, created by me)"
+ ],
+ "q4b_from_blockers": [
+  "tests/f17/*.cmake glob include in tests/CMakeLists.txt (ticket 02) — found merged in the tree, so nothing missing",
+  "no other symbol is taken from a blocker's text"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "pass the entry's tokens as argv without a program name at index 0: the parser skips the single token and the tool prints 'ACCEPT unknown'",
+   "reading_a": "argc stays at number of tokens (1) and argv = tokens: loop from 1 never runs, ACCEPT as stated",
+   "reading_b": "argc stays tokens+1 (2) with argv holding one element: argv[1] is read out of bounds (UB), not a clean skip; the mutant text does not fix argc, so the stated output is only true under reading a"
+  },
+  {
+   "quote": "the red run: 'fails all ten entries ... the three status entries, which report `exit 0, expected 1`, `exit 0, expected 2` and `exit 0, expected 2`'",
+   "reading_a": "plain `ctest -R f17_09c` shows those messages",
+   "reading_b": "ctest prints only 'Failed' per test without -V/--output-on-failure; the message text from message(FATAL_ERROR) is not in the default output, so the stated red output is only seen with -V (same for the 'script reports exit 2, expected 1' claims of the mutants)"
+  },
+  {
+   "quote": "reports only the first problem, in this order ... entry <index>: id must be a string ... entry <index>: argv must be an array of strings",
+   "reading_a": "scan entry by entry; for each, id then argv (entry 0 bad argv is reported before entry 1 bad id)",
+   "reading_b": "two passes: all ids first, then all argv (entry 1 bad id is reported before entry 0 bad argv). No fixture distinguishes them"
+  },
+  {
+   "quote": "an entry that is not an object, or has no string `id`",
+   "reading_a": "empty-string id is valid",
+   "reading_b": "empty or duplicate ids are a usage error; not stated (also duplicate ids would make NOTE/REFUSED lines ambiguous)"
+  },
+  {
+   "quote": "Put the paragraph \"Known limit\" of Contracts and the input format ... into the usage text",
+   "reading_a": "copy the paragraph verbatim (long, includes 2026-12-13 dates and open item names)",
+   "reading_b": "a condensed statement of the same limit; only the phrase 'without the program name' is checked by the done command"
+  },
+  {
+   "quote": "an entry whose `argv` is missing or is not an array of strings … `launch_args_check: <file>: entry <index>: argv must be an array of strings` (ctest regex 'entry 0: argv must be an array of strings')",
+   "reading_a": "the message is on stderr and is matched because ctest merges stdout+stderr (as the ticket says)",
+   "reading_b": "PASS_REGULAR_EXPRESSION in CTest is matched against combined output — I believe this is right, but it is asserted without evidence; doubt only"
+  },
+  {
+   "quote": "`<n>` is written in decimal / NOTE lines 'one line per such token, in order of first occurrence'",
+   "reading_a": "NOTE for every distinct '--' token with count>1",
+   "reading_b": "the mutant 'count only adjacent repetitions' for --frames 30 --no-ui --frames 4 is the only fixture; a test of order or of two repeated tokens does not exist, so the ordering rule is untested"
+  },
+  {
+   "quote": "parser refuses ['--debug-material-module', 'bogus'] without writing the string (mutant: a stale string from the entry before)",
+   "reading_a": "verified in src/core/launch_options.cpp line 282-284: needString true, v='bogus' → `return false` with no error write; parseLaunchOptions resets `out` but not `error`, so a stale string would remain. Claim holds",
+   "reading_b": "holds only if the previous entry's error is still in the same std::string: the mutant says 'declared once before the loop', consistent. The mutant also needs the entry before ('unknown') to be a refusal, which the fixture order guarantees. No doubt left, listed for completeness"
+  },
+  {
+   "quote": "Counting rule: every token ... that starts with `--` is counted ... wherever it stands; `[\"--report\", \"--x\"]` counts too",
+   "reading_a": "as written",
+   "reading_b": "a value like '--debug-material-module' 'exact' tokens are never '--'-prefixed values in fixtures, so no fixture exercises the value case; harmless"
+  },
+  {
+   "quote": "f17_09c_refuses_cross_option_rule mutant: stop after the first refused entry: no line starting with 'REFUSED capture-without-frames:' is printed",
+   "reading_a": "the test regex needs that line, so it fails — true",
+   "reading_b": "the same mutant also fails refuses_without_message, refuses_missing_value and the unknown test is the only one still passing... actually refuses_unknown_option still passes; the ticket lists one test per mutant but each mutant kills several; not wrong, just not exclusive"
+  },
+  {
+   "quote": "Step 2 stop: 'an entry of accepted.json is refused'",
+   "reading_a": "I cannot run bench-one's seven tokens through the parser now; I read the post-loop rules: --offscreen needs frames>0 (line 1370, satisfied), nothing else in the visible rules touches --no-ui/--fixed-timestep alone, but rules at 1380-1500 are many and I did not read all; the claim 'accepted' is unchecked by me",
+   "reading_b": "the ticket says it is confirmed by the green run of step 2; then the claim is a prediction, not a check"
+  }
+ ],
+ "q6_not_doing": [
+  "no change to src/core/launch_options.{h,cpp}, CMakeLists.txt or tests/CMakeLists.txt",
+  "no rule against stray tokens (H8) or against repeated options (G14); NOTE never changes the exit status",
+  "no producers (09a, 09b, 00b) and no checking of device-dependent refusals",
+  "no ctest named in 09c.cmake beyond the ten of the table; no WILL_FAIL",
+  "no GPU run, no edit of fixtures or table to match a changed parser message"
+ ],
+ "q7_stops": [
+  "the build does not create target launch_args_check (glob not including 09c.cmake) or fewer than ten f17_09c entries are listed or fail in step 1",
+  "an accepted.json entry is refused, or a refused.json entry other than still-checked is accepted",
+  "'silent' is refused with a message, or capture-without-frames with a message other than 'Linear capture requires --render-path visibility and --frames'",
+  "the parser no longer skips a stray token",
+  "step-3 command does not print '2 0 True'",
+  "I need to touch a file outside owns (e.g. CMakeLists.txt, launch_options.cpp)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "Seven files match the key ('the seven files of owns').",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "All ten fail at once against the stub, as the key says; which one the reader opens first is not a mismatch.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Plain ctest does not show the 'exit 0, expected N' text; the stated red output needed --output-on-failure. The summary line is printed either way, so no test result changes.",
+   "fix": "Step 1 Red: 'ctest --test-dir build/f16-writer -R f17_09c --output-on-failure', with a note that plain ctest prints only the per-test Failed lines and the summary."
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches step 2 Green.",
+   "fix": "Accepted.json output is now six lines (two NOTE lines, see q5[6])."
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches step 3 Green.",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The exit status of the Done-when run had no named check.",
+   "fix": "Done when: 'exit 1 (asserted by f17_09c_refusal_exits_one)'."
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The presets step is in conventions.md 'Commands in tickets' but not in the ticket's steps.",
+   "fix": "Step 1 Red: 'python3 -I tools/f16_user_presets.py --worktree <the writer's worktree>' before the first build; answer key repeats it."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Owned files the writer creates.",
+   "fix": null
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Found merged; nothing missing.",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Nothing taken from a blocker.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The mutant text did not fix argc; read as argc = tokens + 1 over a tokens-only array it is undefined behaviour. The test still kills the intended mutant; the tool's contract (argc = tokens + 1 with the program name) is unambiguous, so no faithful writer builds it wrong.",
+   "fix": "Mutant restated: 'build argv from the entry's tokens alone, with argc = their number (no program name at index 0, nothing read past the array): the parser starts at index 1, so it never sees the single token'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Same as q3[0].",
+   "fix": "Same fix as q3[0]."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Two scan orders give different first errors for a file with several bad entries; no test distinguishes them.",
+   "fix": "Contracts: entries checked one at a time in file order, id before argv within an entry."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Validity of an empty or repeated id was unstated.",
+   "fix": "Contracts: any string is a valid id, empty or repeated included; the tool does not check uniqueness."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Verbatim or condensed usage text was unstated; only one phrase is checked.",
+   "fix": "Step 3 Do: condensed own words (no dates, no open-item names), must say stray tokens are skipped and only the parser is checked, and must contain the literal phrase about argv without the program name."
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Correct: 'cmake --help-property PASS_REGULAR_EXPRESSION' says 'The test output (stdout or stderr) must match this regular expression'.",
+   "fix": "Quote added to the ticket as evidence."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The first-occurrence order was untested: a std::map (alphabetical) or printing at the second occurrence passed the one-token fixture. A faithful writer follows the stated order, and the named mutant was killed, so this is not blocking.",
+   "fix": "Entry repeated is now ['--no-ui','--frames','30','--frames','4','--no-ui']; regex 'NOTE repeated: --no-ui occurs 2 times\\nNOTE repeated: --frames occurs 2 times\\nACCEPT repeated\\n...'; first-occurrence order differs from alphabetical order and from second-occurrence order; the mutant text names the map and second-occurrence variants; entry count stays 3."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Reader confirmed the claim (launch_options.cpp --debug-material-module branch).",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Harmless; the counting rule is stated.",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "Mutants need not be exclusive; the named test fails.",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "Prediction guarded by step 2's Stop if. Checked anyway: post-loop rules reading bench/frames/benchmark()/ui/fixedTimestep/offscreen all need another non-default field, except '--offscreen requires --frames' (satisfied); validateF16Options reads none of them; settledReference defaults to 1.",
+   "fix": "Evidence sentence added to Contracts."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "All key stops found.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

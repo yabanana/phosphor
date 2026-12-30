@@ -1,0 +1,11 @@
+{
+ "id": "03a",
+ "reader": "orchestrator check in place of round 5 (method.md section 6: the r4 blocking items were two mutants, checked directly)",
+ "date": "2026-12-20",
+ "checks": [
+  "new mutant 4 swaps Edge and FocusChart (Edge = 3, FocusChart = 2); the enum of the ticket (line 'enum class PostFixture : u8 { None = 0, Impulse = 1, Edge = 2, FocusChart = 3, MotionBars = 4, GamutChart = 5, ImpulseSweep = 6 }') keeps ImpulseSweep = 6, so the static_assert on kFixtureNames holds and the value check of Edge fails by value",
+  "new mutant 5 (accept every well-formed corruption name) is caught because row 34 now skips a name findCorruption does not know (never dereferences nullptr), so {--bloom, on, --debug-post-corrupt, bloom-phaze} parses and the test expecting a message holding bloom-phaze fails by value",
+  "conventions.md pass-name list completed with Post debug view (33 names), as the fixer reported"
+ ],
+ "verdict": "pass"
+}

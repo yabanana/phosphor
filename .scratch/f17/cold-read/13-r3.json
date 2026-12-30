@@ -1,0 +1,210 @@
+{
+ "id": "13",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "shaders/post_bloom_source.h",
+  "shaders/post_bloom.metal",
+  "src/platform/metal/post_f17_bloom.cpp",
+  "tests/f17/test_bloom_shader_sites.cpp",
+  "tests/f17/13.cmake"
+ ],
+ "q2_first_red_test": "Before any kernel body or stage code: tests/f17/test_bloom_shader_sites.cpp with its three doctest cases ('F17 13: shader calls the shared functions and types no weight', 'F17 13: host requests four pipelines through the engine paths', 'F17 13: host encodes one dispatch per pass') plus tests/f17/13.cmake (f17_add_doctest(13 test_bloom_shader_sites.cpp)), next to the stub shader (four kernels whose body is only the guard) and the untouched stub host file of ticket 07. The writer build succeeds and '{TESTS} -tc=\"F17 13:*\"' reports 'test cases: 3 | 0 passed | 3 failed', failing by value: case 1 finds bloomDownsample( 0 times (needs 1), bloomUpsample( 0 (needs 2), bloomCombine( 0, bloomComposite( 0, bloomLevelView( 0 (the include line of bloom_math.h is already there once); case 2 finds each of the four quoted pipeline names 0 times and kPostDebugViewQuery 0 times (the stub keeps only the '--bloom-dirt: cannot read ' string once); case 3 finds dispatchThreadgroups( 0 times (needs 1). Case 1 is the one I write first.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Sites test and stub kernels (red): writer build",
+   "command": "tools/f16_build.sh f16-writer (after the one-time python3 -I tools/f16_user_presets.py --worktree <this worktree>); the ticket itself says only 'the writer build succeeds' and states no build command, I take it from conventions.md",
+   "prints": "not stated by the ticket (conventions: the script prints the path of its log); the build must succeed, which includes the Metal compile of the stub shaders/post_bloom.metal"
+  },
+  {
+   "step": "Step 1 — red run",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 13:*\"",
+   "prints": "[doctest] test cases: 3 | 0 passed | 3 failed"
+  },
+  {
+   "step": "Step 2 — The four kernels: writer build, then the same doctest command",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 13:*\"",
+   "prints": "the shader compiles; [doctest] test cases: 3 | 1 passed | 2 failed (the shader case passes)"
+  },
+  {
+   "step": "Step 3 — The stage: doctests of this ticket",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 13:*\"  (ctest equivalent: ctest --test-dir build/f16-writer -R \"^f17_13_doctest$\")",
+   "prints": "3 passed (test cases: 3 | 3 passed | 0 failed)"
+  },
+  {
+   "step": "Step 3 — host syntax check",
+   "command": "bash tools/syntax_check_macos.sh build/f16-writer",
+   "prints": "not stated by the ticket beyond 'passes' (exit status 0)"
+  },
+  {
+   "step": "Step 3 — the stub test of ticket 07 stays green after the replacement",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 07:*\"  (ctest f17_07_doctest); I also check by hand that post_f17_bloom.cpp contains 'makePostBloomStage(MetalContext &' once and no longer contains 'stub stage, never present'",
+   "prints": "2 passed, and a line ending in 'MESSAGE: stub files: <n>' with n one smaller than before the replacement (the absolute value depends on which stubs other tickets already replaced; the ticket gives no number for this merge)"
+  },
+  {
+   "step": "Step 4 — Argument check (two commands)",
+   "command": "python3 -I tools/f17_smoke.py plan --ticket 13 --argv-json build/f17-args/13.json ; build/f16-writer/tests/launch_args_check build/f17-args/13.json",
+   "prints": "ACCEPT BLM-S1, ACCEPT BLM-S2, ACCEPT BLM-S4, exit status 0 (the plan command prints RUN <gate id> lines and the ENV line per ticket 09b; the ticket does not state them)"
+  },
+  {
+   "step": "Step 5 — Smoke on the device (orchestrator at merge, not me)",
+   "command": "python3 -I tools/f17_smoke.py run --ticket 13  (I never run it: no {APP}, no GPU)",
+   "prints": "pass BLM-S1, pass BLM-S2, pass BLM-S4, SMOKE PASS; it also regenerates the pipeline script"
+  },
+  {
+   "step": "Done when (writer part)",
+   "command": "ctest f17_13_doctest (= {TESTS} -tc=\"F17 13:*\" -> 3 passed), {SYNTAX}, the {ARGS} command of step 4, and ctest f17_07_doctest (-> 2 passed)",
+   "prints": "all exit 0; the L2 smoke (SMOKE PASS for ticket 13) belongs to the orchestrator and the three controls run with the manifest rows of ticket 00b"
+  }
+ ],
+ "q4_missing_symbols": [
+  "renderer/post/post_prelude.h and renderer/post/post_common_math.h: shaders/post_bloom.metal must include them (and the F17 header rule says POST_FN / post_f3 come from there), they are not in the tree and they are defined by ticket 05, which this ticket cites ('the first lines of ticket 05') but does not list in blocked_by (probably reached through ticket 11, which includes the prelude)",
+  "the build command of the writer is never written in this ticket (only 'the writer build succeeds'); it is found only in conventions.md ('tools/f16_build.sh f16-writer'), together with the one-time presets command",
+  "no ticket-13 text names the header that declares BloomPlan, bloomPlan, addBloomPasses, BloomPassIO, BloomGraph, bloomPassParams, bloomCorruptFromName and kBloomNoView: the include line for the host file (renderer/post/bloom_rules.h) is found only in ticket 12; likewise the stage file must also include renderer/post/bloom_math.h for GPUBloomLevelParams and kBloomGroup, which the ticket names only for the shader"
+ ],
+ "q4b_from_blockers": [
+  "PostStage, PostStageIO (color, outputWidth, outputHeight, settings, blocks, corrupt, debugView, debugViewLevel), PostFrameBlocks (member bloom: MTL::GPUAddress), kPostDebugViewQuery = 0xF17D, makePostBloomStage(MetalContext &, PipelineCache &, const PostSettings &), header platform/metal/post_f17_chain.h and the stub file src/platform/metal/post_f17_bloom.cpp: ticket 07 (and 07a/07b for the chain that calls them)",
+  "PostDebugView::BloomLevel (enum value 6): ticket 03a",
+  "PostSettings with bloom.enabled, bloom.levels, bloom.dirtPath (rule R1) and GPUBloomParams (strength, dirtIntensity, levels, pad) in renderer/post/post_chain_layout.h: ticket 04",
+  "renderer/post/bloom_rules.h: BloomPlan, bloomPlan(const BloomSettings &, u32, u32, u32), BloomPassKind, BloomPassIO {kind, level, first, second, target}, BloomExecute, BloomGraph {output, view, down[], up[]}, addBloomPasses, bloomPassParams(plan, kind, level, corrupt), bloomCorruptFromName(std::string_view), kBloomNoView: ticket 12",
+  "renderer/post/bloom_math.h: GPUBloomLevelParams {srcWidth, srcHeight, dstWidth, dstHeight, mixWeight, level, corrupt, pad}, kBloomGroup = 16, bloomDownsample, bloomUpsample, bloomCombine, bloomComposite, bloomLevelView: ticket 11",
+  "f17_add_doctest(<id> <source>...) and the tests/f17 registration glob: ticket 02",
+  "tools/f17_smoke.py plan --ticket ID --argv-json FILE (creates build/f17-args/) and run --ticket ID: ticket 09b; build/f16-writer/tests/launch_args_check: ticket 09c"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "exactly one `dispatchThreadgroups({ceil(dstWidth / kBloomGroup), ceil(dstHeight / kBloomGroup), 1}, {kBloomGroup, kBloomGroup, 1})`",
+   "reading_a": "integer round-up, (dstWidth + 15) / 16, with dstWidth taken from the GPUBloomLevelParams word the callback just built by bloomPassParams (360 / 16 gives 23 groups at 1280x720)",
+   "reading_b": "literally std::ceil of an integer division, which floors and leaves the last partial row of threadgroups undispatched; or dstWidth taken from the target texture's width() instead of the word. No test in the ticket (case 3 only counts the call) would catch the wrong grid"
+  },
+  {
+   "quote": "it also regenerates the pipeline script: the `pipelines script` unit test is red from step 3 until then",
+   "reading_a": "the writer leaves shaders/pipelines.mtl4-json untouched and the unit test 'pipelines script' stays red after step 3; the orchestrator regenerates it at merge (shaders/pipelines.mtl4-json is not in owns)",
+   "reading_b": "the writer must run tools/harvest_pipelines.sh (a device run) and commit the regenerated script to make the suite green, which the writer's no-GPU rule forbids"
+  },
+  {
+   "quote": "its line ending in `MESSAGE: stub files: <n>` shows `n` one smaller than before the replacement",
+   "reading_a": "run f17_07_doctest before replacing the stub, record n, and expect n - 1 afterwards (the writer's own pair of runs)",
+   "reading_b": "expect an absolute literal such as 3 or 4 from the 'merge order' sentence of ticket 07; ticket 13 gives none and depends on whether 24, 34 and 45 merged before it (08b is a blocker, so the fixture stub is already replaced)"
+  },
+  {
+   "quote": "`captureSource(signal)`: for `kPostDebugViewQuery` (ticket 07) the `view` ref of the `BloomGraph` of the last `addToGraph` (invalid when no view pass was added)",
+   "reading_a": "keep the BloomGraph as a member that every addToGraph overwrites and return its view whenever asked, even in a frame where the cached graph was not redeclared (graph declared only when its key changes)",
+   "reading_b": "also reset the stored view when present() is false or no addToGraph ran this frame, so a stale ref from an earlier graph is never returned; the ticket does not say which"
+  }
+ ],
+ "q6_not_doing": [
+  "no lens-dirt code at all (no dirt texture, no cover-fit mapping, no decoding of the file): only the kept refusal '--bloom-dirt: cannot read ' with its three includes; the second refusal and the dirt term are ticket 14",
+  "no edit of tests/f17/test_post_stage_stub_sites.cpp, of the other four stub files, of post_f17_chain.h/.cpp or of PostStageIO (no field added)",
+  "no edit of renderer/post/bloom_math.h, bloom_rules.h, post_chain_layout.h or f17_names.h even if a kernel seems to need arithmetic (that is a stop, the fix belongs to ticket 11)",
+  "no arithmetic, weights or constants of my own in the shaders (none of 0.125, 0.0625, 0.03125, 0.225), no function constant for a control, no thread-position-dependent logic besides the guard",
+  "no MSL probe registration (no f17_add_msl line): post_bloom_source.h is MSL-only and the writer build compiles the shader",
+  "no texture or buffer created by the stage (no newTexture(, newBuffer(, MTL4::Compiler, newComputePipelineState), no hand-encoded passes or barriers: levels are graph transients, parameters come from context.frameUploads()",
+  "no run of {APP}, no GPU process, no tools/f17_smoke.py run, no tools/harvest_pipelines.sh, no regeneration of shaders/pipelines.mtl4-json (orchestrator step 5)",
+  "no runner keys, gates, thresholds or rehearsal records (tickets 15, 16, 16b), no capture signal for a single bloom level, no handling of signal 24 (the chain answers it), no change of the gate argv or controls of this ticket",
+  "no edit of CMakeLists.txt, cmake/App.cmake, option tables, graph key, pass-name tables, report schema, docs/ROADMAP.md ticks, docs/perf-log.md or opt-log.md",
+  "no second dispatchThreadgroups call and no early return before the dispatch in the callback; no use of 'newTexture(' or the strings of the forbidden list even in comments (the sites test counts comments)"
+ ],
+ "q7_stops": [
+  "PHOSPHOR_SOURCE_DIR is not defined for the F17 test sources (step 1)",
+  "the Metal compiler rejects the sampler declaration of shaders/post_bloom_source.h (coord::pixel + filter::linear + address::clamp_to_zero at file scope): quote the diagnostic, do not replace it by four read calls (step 1)",
+  "a kernel needs arithmetic that bloom_math.h does not provide: report, add nothing to the shader (step 2)",
+  "a member of PostStageIO named in Contracts is missing from src/platform/metal/post_f17_chain.h, or the declared factory does not take const PostSettings &: name what is missing, add no field (step 3)",
+  "an entry of the step 4 argument check is REFUSED: quote the message (step 4)",
+  "the smoke log (orchestrator, step 5) holds a validation message about an empty encoder or an unbound texture: report the log line, change no gate",
+  "my own additions to the ticket: a file named in Contracts that a blocker should have delivered (bloom_math.h, bloom_rules.h, post_chain_layout.h, post_f17_chain.h, the stub post_f17_bloom.cpp, tests/f17 registration helper, post_prelude.h) does not exist in my worktree; the red run differs from '3 | 0 passed | 3 failed' for a reason other than the counts; ctest f17_07_doctest is red after the replacement"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files of owns, one of them ticket 07's stub, as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "The shader case first, all three red by value (3 | 0 | 3): as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "The commands match the key: 3 passed, the 07 cases 2 passed, {SYNTAX}, {ARGS}. The build command comes from conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "post_bloom.metal starts with the first lines of ticket 05 (post_prelude.h, post_common_math.h), but 05 was not in blocked_by. It was reached only through 11, so the reader could not read its text.",
+   "fix": "JSON blocked_by: added {\"id\": \"05\", \"why\": \"post_bloom.metal starts with the first lines that ticket fixes for every F17 .metal file: renderer/post/post_prelude.h, renderer/post/post_common_math.h and the two using-directives\"}."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Resolved by conventions.md 'Commands in tickets': 'A writer builds only with `tools/f16_build.sh f16-writer`'.",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of blocked_by tickets. bloom_rules.h (BloomPlan, bloomPlan, addBloomPasses, BloomPassIO, BloomGraph, bloomPassParams, bloomCorruptFromName, kBloomNoView) is ticket 12. bloom_math.h, the shared C++/MSL header with GPUBloomLevelParams and kBloomGroup, is ticket 11 ('Constants: ... kBloomGroup = 16').",
+   "fix": null
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "All seven entries are defined in blocked_by tickets 07, 03a, 04, 12, 11, 02, 09b and 09c.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "`ceil(dstWidth / kBloomGroup)` with u32 operands floors before ceil, so a literal std::ceil leaves the last partial row and column of groups undispatched (360 px gives 22 groups instead of 23). Case 3 only counts the call, so a wrong grid passes every test.",
+   "fix": "Callback: `dispatchThreadgroups(MTL::Size::Make((p.dstWidth + kBloomGroup - 1) / kBloomGroup, (p.dstHeight + kBloomGroup - 1) / kBloomGroup, 1), MTL::Size::Make(kBloomGroup, kBloomGroup, 1))`, with p the GPUBloomLevelParams word just written, plus a note on the integer round-up (the form of 07a and 08b). `python3 -I -c \"print((360 + 16 - 1) // 16, 360 // 16)\"` -> `23 22`."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by Step 5: 'Orchestrator at merge: `tools/f17_smoke.py run --ticket 13` (it also regenerates the pipeline script: the `pipelines script` unit test is red from step 3 until then)'. Done when requires only f17_13_doctest, f17_07_doctest, {SYNTAX} and {ARGS}, not the whole suite.",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by Step 3 Green: 'with one stub file fewer in its line ending in `MESSAGE: stub files: <n>`'. The check is relative, and no absolute literal is given.",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by 'the `view` ref of the `BloomGraph` of the last `addToGraph`', together with the callback paragraph: 'the graph is declared only when its key changes, ticket 07 rule 6, so a callback runs in frames after the one that declared it'. The last call stays the last in frames without a call, so resetting is not a valid reading.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is present.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 1 minor fixed"
+}

@@ -1,0 +1,217 @@
+{
+ "id": "08a",
+ "reader": "cold-read r4",
+ "q1_files": [
+  "tests/f17/08a.cmake",
+  "tests/f17/08a_fixture_points.json",
+  "tests/f17/test_post_fixtures.cpp",
+  "src/renderer/post/post_fixtures.h",
+  "shaders/post_fixture.metal"
+ ],
+ "q2_first_red_test": "All 14 doctest cases of tests/f17/test_post_fixtures.cpp plus 08a.cmake, the points JSON and a stub post_fixtures.h (constants, struct, postFixtureRgb/Xy complete; five stubs return zero). Run {TESTS} -tc=\"F17 08a:*\": builds, 14 cases, 1 passed (case 9, unknown ids) and 13 failed by value (case 11 counts 0 in the missing shader, 12/13 find no lit pixel, 14 fails at first non-zero literal).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Tests and stubs (red)",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 1 passed | 13 failed"
+  },
+  {
+   "step": "Step 2 — Impulse, edge, shift, unknown ids",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 4 passed | 10 failed (stop check: {TESTS} -tc=\"F17 08a: impulse is one pixel at the centre\" -d, under 2 s)"
+  },
+  {
+   "step": "Step 3 — Focus-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 7 passed | 7 failed"
+  },
+  {
+   "step": "Step 4 — Motion-bars and gamut-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 10 passed | 4 failed"
+  },
+  {
+   "step": "Step 5 — The sweep",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 13 passed | 1 failed"
+  },
+  {
+   "step": "Step 6 — The kernel",
+   "command": "{TESTS} -tc=\"F17 08a:*\" ; ctest -R f17_08a_msl_fixture in the writer build; writer build",
+   "prints": "test cases: 14 | 14 passed; f17_08a_msl_fixture passes. The exact ctest command line and build command are not stated in the ticket (only 'writer build' and the ctest name)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_08a_doctest, whole {TESTS}, ctest f17_08a_msl_fixture, writer build",
+   "prints": "14 passed; whole {TESTS} 0 failed; probe passes; build succeeds"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Write `tests/f17/08a.cmake` (one line: `f17_add_doctest(08a test_post_fixtures.cpp)` ...) ... Add the probe `f17_08a_msl_fixture` to `tests/f17/08a.cmake`.",
+   "reading_a": "Step 1 file has exactly one line; step 6 adds the f17_add_msl line (2 lines final)",
+   "reading_b": "'one line' is the final content and the probe goes elsewhere. Harmless but the words contradict."
+  },
+  {
+   "quote": "case 11 ... counts are non-overlapping occurrences in the raw text, comments included and nothing stripped",
+   "reading_a": "I write the shader with no comments naming postFixtureColor( / postFixtureDepth( / postFixtureMotion( / kernel void post_fixture( or the header include",
+   "reading_b": "A file header comment (as other shaders carry) may mention the function names; the ticket does not forbid it or say that counts must stay 1. A comment such as 'calls postFixtureColor(' would break the count."
+  },
+  {
+   "quote": "`params.nearPlane / 6.0f` (mutant of case 11)",
+   "reading_a": "GPUPostFixtureParams has no nearPlane member (fixture, flags, pad0, pad1), so the mutant would not compile in MSL; it is meant as the shape of the edit only",
+   "reading_b": "the mutant is chain.nearPlane / 6.0f. Both are caught by the count, only the text is loose."
+  },
+  {
+   "quote": "use a pitch of 44 px (mutant of case 13)",
+   "reading_a": "change only POST_SWEEP_PITCH to 44; then REQUIRE 120 and the x range may already fail before the pair check, so the quoted '43 columns apart' is not the failing assertion",
+   "reading_b": "change pitch and half together; then the pair check fails as quoted"
+  },
+  {
+   "quote": "The ids equal the enumerators of `PostFixture` (ticket 03a); ticket 08b asserts it.",
+   "reading_a": "no action in 08a; PostFixture does not exist in the tree yet and 03a is not in blocked_by",
+   "reading_b": "08a should add a static_assert or test of the ids against PostFixture; impossible now. I take reading_a."
+  }
+ ],
+ "q6_not_doing": [
+  "the 08b pass, textures, pipeline and the --post-fixture option (03a)",
+  "tools/f17_fixtures.py (08d)",
+  "editing the points JSON to fit the code",
+  "shrinking the 1920x1080 impulse loop",
+  "program-scope arrays, a second copy of the formulas in the kernel, or any change to ticket 02/04/05 files",
+  "tick roadmap tasks, run GPU"
+ ],
+ "q7_stops": [
+  "post_f3/post_f2 of the prelude lack assignable x,y,z / x,y",
+  "a second case passes against the stubs in step 1",
+  "case 1 takes more than 2 s with -d",
+  "a literal of case 3, 4 or 10 disagrees with the cell table",
+  "case 7 passes only after a bound is moved",
+  "case 14 fails on a point while the case of that fixture passes",
+  "the Metal compiler rejects post_fixtures.h"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files equal the key (the five files of owns).",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Same first red test as the key (impulse case red by value) and the same red count as step 1 (1 passed, 13 failed).",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Command and count equal the step's Green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Command and count equal the step's Green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Command and count equal the step's Green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Command and count equal the step's Green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Command and count equal the step's Green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 6 named 'writer build' and the ctest name but not the command lines; conventions.md 'Commands in tickets' resolves them, so a writer could find them, but the ticket did not quote them.",
+   "fix": "Step 6 Green and Done when now quote `tools/f16_build.sh f16-writer` exits 0, `ctest --test-dir build/f16-writer -R \"^f17_08a_msl_fixture$\"` and `ctest --test-dir build/f16-writer -R \"^f17_08a_doctest$\"` (the form of conventions.md and of ticket 04)."
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Done when; the command lines are now quoted (see q3[5]).",
+   "fix": null
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "No entry.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 1 said 08a.cmake is 'one line' while step 6 adds the f17_add_msl line; reading_b (probe elsewhere) is excluded by step 6 'Add the probe ... to tests/f17/08a.cmake', so only wording.",
+   "fix": "Step 1: 'Write tests/f17/08a.cmake with its first line f17_add_doctest(08a test_post_fixtures.cpp) ...; step 6 adds its second and last line, the MSL probe.' Step 6 Do now names the line f17_add_msl(08a fixture shaders/post_fixture.metal)."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Case 11 counts raw text 'comments included and nothing stripped', so a careful writer can deduce that a comment naming a counted string breaks the count, but no sentence forbade such a comment. Chosen: forbid (not strip), so case 11 stays a raw count and its three mutants keep their wrong counts (python3 -I check of section B: the four trailing parameter comments contain none of the counted strings).",
+   "fix": "Case 11 and step 6 Do: the shader holds no comment other than the four trailing parameter comments of section B (named literally); no header comment, no comment naming a counted string."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "GPUPostFixtureParams (section A) has fixture, flags, pad0, pad1; nearPlane is a member of GPUPostChainParams (src/renderer/post/post_chain_layout.h line 15, merged). Case 11 is a text count, so the edit as written still applies to the file and gives 'postFixtureDepth(' count 0 (the mutant is killed), but it would not compile as MSL, so it is not a plausible wrong implementation.",
+   "fix": "JSON mutant of case 11: 'write chain.nearPlane / 6.0f in the kernel instead of calling postFixtureDepth (nearPlane is a member of GPUPostChainParams, post_chain_layout.h; GPUPostFixtureParams has none)'. Counts unchanged: 'postFixtureDepth(' 0 instead of 1."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Suspicion refuted by python3 -I: with POST_SWEEP_PITCH = 44 and POST_SWEEP_HALF unchanged, the count stays 120 and the lit pixels span x 332..648, y 52..360 (inside the ranges), so the pair check is the first assertion that fails; first failing pair in row-major order (332,52)-(376,52), 44 columns; closest same-row pair of different impulses 43 columns (output '120 332 648 52 360 ((332, 52), (376, 52)) 43'). Only the mutant text was loose (which constant changes; assertion order not stated).",
+   "fix": "JSON mutant of case 13 pinned to 'set POST_SWEEP_PITCH = 44 with POST_SWEEP_HALF unchanged: the REQUIRE 120 and the x and y ranges still pass, and the pair check fails ... 43 columns apart'; case 13 now states the assertion order (REQUIRE 120, pairs, ranges) and quotes the command with its output."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the ticket: 'The ids equal the enumerators of PostFixture (ticket 03a); ticket 08b asserts it.' Reader took the right reading.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope and the step stops.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "All seven stops of the key found.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

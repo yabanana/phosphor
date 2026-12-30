@@ -23,7 +23,7 @@ Items, in order (the first failing item stops the run and is triaged):
                 and those cases green now.  One record per ticket: two tickets on one slot shared red.json and the second
                 `--red` erased the first ticket's evidence (wave 4, residue W4-R8); a legacy red.json is ignored
 
-  python3 -I tools/f16_ticket_ready.py ID [--repo DIR] [--red] [--canonical] [--skip-build] [--self-test]
+  python3 -I tools/f16_ticket_ready.py ID [--repo DIR] [--phase NAME] [--red] [--canonical] [--skip-build] [--self-test]
 Exit 0 and build/f16-ready/ready.json when green; exit 1 and build/f16-ready/triage.json otherwise.
 """
 import argparse
@@ -53,13 +53,33 @@ ASSERTION = re.compile(r'\b(CHECK|REQUIRE|CHECK_[A-Z_]+|REQUIRE_[A-Z_]+|assert[A
 CO_AUTHOR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
 
 
+def protected(phase='f16'):
+    """The paths no writer diff may touch.  Another phase also protects its planning files and the brief generator.
+
+    The rehearsal folder of a phase is not listed: its records belong to the tickets that own them."""
+    if phase == 'f16':
+        return PROTECTED
+    name = re.escape(phase)
+    return PROTECTED + [rf'^\.scratch/{name}/(tickets|reviews|cold-read)/', rf'^\.scratch/{name}/briefs/(?!.*-report\.md$)',
+                        rf'^\.scratch/{name}/(method|conventions|decisions|writer-rules|TEMPLATE)\.md$',
+                        rf'^\.scratch/{name}/epics\.json$', r'^tools/phase_(plan|brief|status)\.py$']
+
+
+def co_author_present(body, phase='f16'):
+    """F16 commits carry the exact CO_AUTHOR line; other phases accept any Claude model with the same address."""
+    if phase == 'f16':
+        return CO_AUTHOR in body
+    address = CO_AUTHOR[CO_AUTHOR.rindex(' <') + 1:]
+    return any(line.startswith('Co-Authored-By: Claude ') and line.endswith(address) for line in body.splitlines())
+
+
 SHADER_INPUT = re.compile(r'^shaders/.*\.(metal|h|inc)$')
 WRITER_METALLIB = 'build/f16-writer/shaders/phosphor.metallib'
 
 
-def red_record(repo, ticket):
+def red_record(repo, ticket, phase='f16'):
     """The red evidence of one ticket.  Per ticket, not per slot (W4-R8: ticket 30's `--red` on slot B overwrote 36's)."""
-    return Path(repo) / 'build/f16-ready' / f'red-{ticket}.json'
+    return Path(repo) / f'build/{phase}-ready' / f'red-{ticket}.json'
 
 
 def stale_shader_inputs(repo, paths, metallib=WRITER_METALLIB):
@@ -120,8 +140,9 @@ def progress(message):
 
 
 class Ready:
-    def __init__(self, repo, ticket, brief, out, runner=None):
+    def __init__(self, repo, ticket, brief, out, runner=None, phase='f16'):
         self.repo, self.ticket, self.brief, self.out = Path(repo), ticket, brief, Path(out)
+        self.phase = phase
         self.run = runner or (lambda cmd, **kw: subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True, **kw))
         self.items = []
 
@@ -182,11 +203,11 @@ class Ready:
         if ignored:   # a test that passes only because of a file git ignores (found in B0: tools/testdata/triage/build-error)
             return self.fail('scope', 'writer-violation', f'{len(ignored)} ignored file(s) outside build/ that the commit lacks', ignored[:50])
         branch = self.git('branch', '--show-current').strip()
-        if branch != f'f16/{self.ticket}':
-            return self.fail('scope', 'writer-violation', f'branch {branch!r}, expected f16/{self.ticket}')
+        if branch != f'{self.phase}/{self.ticket}':
+            return self.fail('scope', 'writer-violation', f'branch {branch!r}, expected {self.phase}/{self.ticket}')
         if self.run(['git', 'merge-base', '--is-ancestor', self.brief['base'], 'HEAD']).returncode != 0:
             return self.fail('scope', 'writer-violation', f'brief base {self.brief["base"]} is not an ancestor of HEAD')
-        allow = set(self.brief['allow']) | {f'.scratch/f16/briefs/{self.ticket}-report.md'}
+        allow = set(self.brief['allow']) | {f'.scratch/{self.phase}/briefs/{self.ticket}-report.md'}
         sections = {}
         for sec in self.brief.get('allow_section', []):
             sections.setdefault(sec['file'], []).append(sec['marker'])
@@ -195,10 +216,11 @@ class Ready:
             a, _, b = str(change['lines']).partition('-')
             test_changes.setdefault(change['file'], []).append((int(a), int(b or a)))
         problems = []
+        protected_paths = protected(self.phase)
         for path, hunks in self.changed_hunks().items():
             if path is None:
                 continue
-            if any(re.search(p, path) for p in PROTECTED):
+            if any(re.search(p, path) for p in protected_paths):
                 problems.append(f'{path}: protected path')
                 continue
             if path in sections:
@@ -312,11 +334,11 @@ class Ready:
             sha, subject, body = entry.split('\x00', 2)
             if not re.match(rf'^{re.escape(self.ticket)}\b', subject):
                 problems.append(f'{sha[:10]}: subject does not start with {self.ticket}: {subject[:80]}')
-            if CO_AUTHOR not in body:
+            if not co_author_present(body, self.phase):
                 problems.append(f'{sha[:10]}: missing co-author line')
         red = self.brief['red']
         if red['kind'] == 'cpu':
-            red_file = red_record(self.repo, self.ticket)
+            red_file = red_record(self.repo, self.ticket, self.phase)
             if not red_file.exists():
                 problems.append(f'no red evidence {red_file.relative_to(self.repo)}: run the ready script with --red at the commit '
                                 'that adds the tests (a legacy per-slot red.json is not read)')
@@ -334,10 +356,10 @@ class Ready:
         return None
 
 
-def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
-    out = Path(repo) / 'build/f16-ready'
+def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None, phase='f16'):
+    out = Path(repo) / f'build/{phase}-ready'
     out.mkdir(parents=True, exist_ok=True)
-    r = Ready(repo, ticket, brief, out, runner)
+    r = Ready(repo, ticket, brief, out, runner, phase)
     started = time.time()
     start_head = r.git('rev-parse', 'HEAD').strip()
 
@@ -368,7 +390,7 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
             return 1
         sha = start_head
         wanted = set(brief['red'].get('tests', []))
-        red_record(repo, ticket).write_text(json.dumps({'ticket': ticket, 'sha': sha, 'failing': failing}, indent=2) + '\n')
+        red_record(repo, ticket, phase).write_text(json.dumps({'ticket': ticket, 'sha': sha, 'failing': failing}, indent=2) + '\n')
         missing = sorted(wanted - set(failing))
         print(f'f16_ticket_ready --red: recorded {len(failing)} failing tests at {sha[:10]}' + (f'; NOT red: {missing}' if missing else ''))
         return 1 if missing else 0
@@ -564,7 +586,8 @@ def main():
     parser.add_argument('--red', action='store_true', help='record the failing tests at this commit (build/f16-ready/red-<id>.json)')
     parser.add_argument('--canonical', action='store_true', help='run the phase/f16 copy of this script and its tools')
     parser.add_argument('--skip-build', action='store_true', help='scope, weakening and hygiene only (fast)')
-    parser.add_argument('--phase-ref', default='phase/f16')
+    parser.add_argument('--phase', default='f16', metavar='NAME', help='the phase: branch NAME/<id>, folders .scratch/NAME and build/NAME-ready')
+    parser.add_argument('--phase-ref', default=None, help='the phase branch the canonical tools and the brief are read from (default phase/NAME)')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
@@ -573,20 +596,21 @@ def main():
     if not args.ticket:
         parser.error('ticket id required')
     repo = Path(args.repo).resolve()
+    phase_ref = args.phase_ref or f'phase/{args.phase}'
     if args.canonical and not os.environ.get('F16_READY_CANONICAL'):
         temp = Path(tempfile.mkdtemp(prefix='f16-ready-'))
         for name in ('f16_ticket_ready.py', 'f16_brief.py'):
-            text = subprocess.run(['git', '-C', str(repo), 'show', f'{args.phase_ref}:tools/{name}'], capture_output=True, text=True, check=True).stdout
+            text = subprocess.run(['git', '-C', str(repo), 'show', f'{phase_ref}:tools/{name}'], capture_output=True, text=True, check=True).stdout
             (temp / name).write_text(text)
-        tools = materialize_tools(repo, args.phase_ref, temp / 'phase')
+        tools = materialize_tools(repo, phase_ref, temp / 'phase')
         env = {**os.environ, 'F16_READY_CANONICAL': '1', 'F16_READY_TOOLS': str(tools)}
-        argv = [sys.executable, '-I', str(temp / 'f16_ticket_ready.py'), args.ticket, '--repo', str(repo)]
+        argv = [sys.executable, '-I', str(temp / 'f16_ticket_ready.py'), args.ticket, '--repo', str(repo), '--phase', args.phase]
         argv += ['--red'] * args.red + ['--skip-build'] * args.skip_build
         code = subprocess.run(argv, env=env).returncode
         shutil.rmtree(temp, ignore_errors=True)
         return code
-    brief = f16_brief.read_from_phase(args.ticket, str(repo), args.phase_ref)
-    return run_ready(repo, args.ticket, brief, red=args.red, skip_build=args.skip_build)
+    brief = f16_brief.read_from_phase(args.ticket, str(repo), phase_ref, phase=args.phase)
+    return run_ready(repo, args.ticket, brief, red=args.red, skip_build=args.skip_build, phase=args.phase)
 
 
 if __name__ == '__main__':
