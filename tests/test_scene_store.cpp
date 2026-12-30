@@ -6,6 +6,7 @@
 #include "support/frame_scene.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
+#include "renderer/surface_epochs.h"
 #include "renderer/scene_upload_route.h"
 #include "core/log_pacing.h"
 #include "scene/components.h"
@@ -2911,4 +2912,86 @@ TEST_CASE("Store: the extension groups reserved at the load are all used") {
     addExtended();
     w.frame();
     CHECK(w.store.extensionGroupCapacity() > capacity);
+}
+
+TEST_CASE("rf.74a.epochs") {
+    World world;
+    const auto root = world.add(0, {}, glm::vec3(1), 0, true);
+    const auto child = world.child(root, 1, {0, 1, 0});
+    SurfaceEpochs epochs;
+    SurfaceEpochs::Sources sources{.scene = 1};
+    GiEnvironment sky;
+    GPULight sun{};
+    u32 sampled = 0;
+    const auto advance = [&] {
+        world.frame();
+        epochs.update(world.store, sources, std::span(&sun, 1), sky, sampled);
+    };
+    const auto expect = [&](u64 geometry, u64 material, u64 signal) {
+        CHECK(epochs.geometry() == geometry);
+        CHECK(epochs.material() == material);
+        CHECK(epochs.signal() == signal);
+    };
+
+    expect(1, 1, 1);
+    advance();
+    expect(2, 2, 2);
+    advance();
+    expect(2, 2, 2);
+
+    SUBCASE("a child transform, a parent transform and ongoing procedural motion") {
+        world.move(child, {0, 2, 0});
+        advance();
+        expect(3, 2, 3);
+        world.move(root, {2, 0, 0});
+        advance();
+        expect(4, 2, 4);
+        world.addMotion(root);
+        advance();
+        expect(5, 2, 5);
+        advance();
+        expect(6, 2, 6);
+    }
+    SUBCASE("material edit then simultaneous changes advance the signal once each") {
+        world.ecs.getComponent<MaterialComponent>(root).roughnessFactor = 0.8f;
+        advance();
+        expect(2, 3, 3);
+        world.move(root, {1, 0, 0});
+        world.ecs.getComponent<MaterialComponent>(root).roughnessFactor = 0.4f;
+        sky.skyRadiance[0] = 0.5f;
+        ++sources.pipeline;
+        advance();
+        expect(3, 4, 4);
+        advance();
+        expect(3, 4, 4);
+    }
+    SUBCASE("a lost upload forces both revisions even without a new edit") {
+        world.store.requestFullUpload();
+        advance();
+        expect(3, 3, 3);
+        advance();
+        expect(3, 3, 3);
+    }
+    SUBCASE("each external source can change alone") {
+        ++sources.scene;
+        advance();
+        expect(2, 2, 3);
+        ++sources.rtGeometry;
+        advance();
+        expect(2, 2, 4);
+        ++sources.pipeline;
+        advance();
+        expect(2, 2, 5);
+        ++sampled;
+        advance();
+        expect(2, 2, 6);
+        ++sky.externalRevision;
+        advance();
+        expect(2, 2, 7);
+        sun.intensity = 0.25f;
+        advance();
+        expect(2, 2, 8);
+        advance();
+        expect(2, 2, 8);
+    }
 }

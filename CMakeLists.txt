@@ -80,6 +80,8 @@ add_library(phosphor_core STATIC
     src/renderer/particle_check.cpp
     src/renderer/particle_order_reference.cpp
     src/renderer/history_registry.cpp
+    src/renderer/view_history.cpp
+    src/renderer/surface_epochs.cpp
     src/renderer/exposure.cpp
     src/renderer/gpu_scene.cpp
     src/renderer/lobe_guide_reference.cpp

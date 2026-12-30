@@ -105,6 +105,7 @@ add_executable(phosphor_tests
     test_tlsf.cpp
     test_transform_math.cpp
     test_temporal.cpp
+    test_view_history.cpp
     test_emission_pack.cpp
     test_lobe_guide_pack.cpp
     test_layer_blend.cpp

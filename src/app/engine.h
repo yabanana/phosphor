@@ -12,9 +12,8 @@
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/render_graph.h"
 #include "renderer/gpu_types.h"
-#include "renderer/history_registry.h"
-#include "renderer/pending_views.h"
-#include "renderer/gi_lighting_epoch.h"
+#include "renderer/surface_epochs.h"
+#include "renderer/view_history.h"
 #include "renderer/scene_extract.h"
 #include "testbench/testbench.h"
 
@@ -297,10 +296,7 @@ private:
     std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
     std::unique_ptr<OpaquePyramid> opaquePyramid_; // the opaque colour pyramid (ticket 23, single owner)
     // F16 section: glass end
-    GiLightingEpoch surfaceLightingEpoch_;
-    u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
-    struct SurfaceSignal {u64 scene=0,geometry=0,material=0,rtGeometry=0,lighting=0;u32 pipeline=0;bool operator==(const SurfaceSignal&)const=default;};
-    SurfaceSignal previousSurfaceSignal_{};
+    SurfaceEpochs surfaceEpochs_;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
     float dynamicScale_ = 1.0f;
@@ -367,22 +363,8 @@ private:
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     GPUSceneCounters lastCounters_{};
     u32  lastCpuCommands_  = 0;
-    // Camera metadata accompanies the per-view geometry history registry.
-    // The registered matrix is jittered for Hi-Z; MetalFX registers its
-    // independent unjittered signal in PostProcessor.
-    struct HiZHistory {
-        glm::vec3 cameraPosition{0.0f};
-        glm::vec3 cameraFront{0.0f,0.0f,-1.0f};
-        double sceneTime=0;
-    };
-    std::array<HiZHistory,HistoryRegistry::MaxViews> histories_{};
-    HistoryRegistry hizRegistry_;
-    const HistoryRegistry::View &hizHistory() const { return hizRegistry_.get(currentView_); }
-    u32 currentView_ = 0;
-    PendingViews cameraCut_;
+    ViewHistory viewHistory_;
     u32 shaderGeneration_ = ~u32{0};
-    HiZHistory &history() { return histories_[currentView_]; }
-    const HiZHistory &history() const { return histories_[currentView_]; }
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
     std::optional<SwitchRecord> pendingSwitch_;         // until the frame that shows it is recorded

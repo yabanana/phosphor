@@ -1103,10 +1103,7 @@ void Engine::switchTestBench(TestBenchType type) {
     gpuScene_->sealGeometry();
     // F6.5: a new scene has no history.
     ++sceneEpoch_; // F16 closure (20b): the epoch also resets the lag switch's target (TransparencyFrameParams::sceneEpoch)
-    for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
-        hizRegistry_.invalidate(view,"bench switch");
-    histories_ = {};
-    cameraCut_ = {};
+    viewHistory_.switchScene();
     // F5.1: full build of the persistent scene, uploaded through staging.
     store_->clear();
     // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
@@ -1323,7 +1320,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             scripted = true;
         }
         if (scriptedCut)
-            cameraCut_.raise();
+            viewHistory_.requestCut();
         if (scripted) {
             CameraSetup setup;
             setup.position = pos;
@@ -1487,9 +1484,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
 
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());
-    currentView_ = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
+    const u32 viewIndex = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
     const bool scriptedReset = options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0;
-    const glm::vec3 offset(float(currentView_) * 2.0f, 0, 0);
+    const glm::vec3 offset(float(viewIndex) * 2.0f, 0, 0);
     if(options_.planetCameraHeight){auto position=camera_->getPosition();position.y=float(double(*options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);}
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
@@ -1516,35 +1513,33 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     }
     renderBackingWidth_ = std::max(width, renderWidth);
     renderBackingHeight_ = std::max(height, renderHeight);
-    const bool explicitCut=cameraCut_.take(currentView_);
-    const bool viewCameraCut=explicitCut || (hizHistory().valid &&
-            (glm::length(camPos-history().cameraPosition)>4.0f ||
-             glm::dot(camera_->getFront(),history().cameraFront)<0.9063f));
-    if (mesh_) {
-        const auto decision=hizRegistry_.begin(currentView_,{renderWidth,renderHeight,width,height},sceneEpoch_,viewCameraCut,scriptedReset);
-        if(decision.reset && recorder_.started())++recorder_.meshlets.historyResets;
-    }
-    const bool poseReset = visibility_ && visibility_->needsPoseReset(currentView_, store_->instances().size_bytes());
+    const ViewHistory::Camera eye{camPos, camera_->getFront(), sceneTime_};
+    const auto history = viewHistory_.begin(viewIndex, eye, {.extent = {renderWidth, renderHeight, width, height},
+                                                            .scene = sceneEpoch_,
+                                                            .dt = dt,
+                                                            .reset = scriptedReset,
+                                                            .mesh = mesh_ != nullptr});
+    if (history.reset && recorder_.started()) ++recorder_.meshlets.historyResets;
+    const bool viewCameraCut = history.cut != ViewHistory::Cut::None;
+    const bool poseReset = visibility_ && visibility_->needsPoseReset(viewIndex, store_->instances().size_bytes());
     GPUTemporalParams temporal{};
     if (post_) {
         temporal =
-            post_->prepareFrame(frame.slot, frame.index, currentView_, renderWidth, renderHeight, width, height,
+            post_->prepareFrame(frame.slot, frame.index, viewIndex, renderWidth, renderHeight, width, height,
                                 &unjittered[0][0], sceneEpoch_, viewCameraCut,
                                 scriptedReset || (options_.settledReference > 1 && referenceStart) || poseReset,
-                                history().sceneTime > 0 ? static_cast<float>(sceneTime_ - history().sceneTime) : dt,
-                                effectiveExposure, display_.headroom);
-        if (!temporal.historyValid && hizHistory().valid) {
-            hizRegistry_.invalidate(currentView_,post_->histories().get(currentView_).resetReason);
-        }
+                                history.dt, effectiveExposure, display_.headroom);
+        if (!temporal.historyValid)
+            viewHistory_.invalidate(viewIndex, post_->histories().get(viewIndex).resetReason);
     } else {
         std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
-        std::memcpy(temporal.previousViewProjection, hizHistory().previousViewProjection.data(), 64);
+        std::memcpy(temporal.previousViewProjection, viewHistory_.get(viewIndex).previousViewProjection.data(), 64);
         temporal.renderSize[0] = float(renderWidth);
         temporal.renderSize[1] = float(renderHeight);
         temporal.deltaTime = dt;
         temporal.manualExposure = effectiveExposure;
-        temporal.historyValid = hizHistory().valid && !poseReset;
-        temporal.viewIndex = currentView_;
+        temporal.historyValid = viewHistory_.get(viewIndex).valid && !poseReset;
+        temporal.viewIndex = viewIndex;
     }
     temporal.debugFlags = (options_.debugMotionCorrupt ? 1u : 0u) | (options_.debugGuideCorrupt ? 2u : 0u) |
                           (options_.debugAdaptiveNoHistory ? 4u : 0u) | (options_.debugHistoryCorrupt ? 8u : 0u);
@@ -1608,15 +1603,15 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         mp.height = renderHeight;
         mp.allocationWidth = renderBackingWidth_;
         mp.allocationHeight = renderBackingHeight_;
-        mp.viewIndex = currentView_;
+        mp.viewIndex = viewIndex;
         std::memcpy(mp.cull.viewProj, &projected[0][0], sizeof(mp.cull.viewProj));
         std::memcpy(mp.cull.planes, cullParams.planes, sizeof(mp.cull.planes));
         mp.cull.cameraPosition[0] = camPos.x;
         mp.cull.cameraPosition[1] = camPos.y;
         mp.cull.cameraPosition[2] = camPos.z;
         mp.cull.nearPlane         = camera_->getNear();
-        std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
-        mp.historyValid = hizHistory().valid;
+        std::memcpy(mp.prevViewProj, viewHistory_.get(viewIndex).previousViewProjection.data(), sizeof(mp.prevViewProj));
+        mp.historyValid = viewHistory_.get(viewIndex).valid;
         mp.transparentList = prepareF16TransparentList(transparent);
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mp.selfCheck = meshletCheckFrame;
@@ -1681,9 +1676,15 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();
     if (shadows_) {
-        ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
+        ShadowPasses::Frame sf;
+        sf.slot = frame.slot;
+        sf.index = frame.index;
+        sf.view = viewIndex;
+        sf.scene = sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
-        sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=scriptedReset || (atmosphere_&&atmosphere_->clockReset());
+        sf.cut = viewCameraCut;
+        sf.explicitCut = history.cut == ViewHistory::Cut::Explicit;
+        sf.reset = scriptedReset || (atmosphere_ && atmosphere_->clockReset());
         sf.motionSinCos=motionSinCos;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
@@ -1708,14 +1709,18 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // return it (ownership rule: shaders/gi_common.h giEscapeRadiance); before, GI saw black outside the geometry unless an atmosphere ran.
         if(gi_&&!atmosphere_)gi_->setEnvironment(declaredEnvironment(nullptr,options_));
         if(gi_)gi_->prepareFrame(*gpuScene_,*store_,lights_,sf);
-        if(store_->stats().structure||store_->stats().fullInstances||store_->stats().fullNodes||!store_->instanceDeltas().empty()||!store_->nodeDeltas().empty()||!store_->motionSlots().empty()||!store_->dirtyRoots().empty())++surfaceGeometryEpoch_;
-        if(store_->materialsChanged())++surfaceMaterialEpoch_;
-        const GiEnvironment environment=declaredEnvironment(atmosphere_.get(),options_);
-        const auto lightEpoch=surfaceLightingEpoch_.update(lights_,environment,directLighting_?directLighting_->lightRevision():0);
-        const SurfaceSignal signal{sceneEpoch_,surfaceGeometryEpoch_,surfaceMaterialEpoch_,rt_?rt_->geometryRevision():0,lightEpoch,pipelines_->generation()};
-        if(!(signal==previousSurfaceSignal_)){++surfaceSignalEpoch_;previousSurfaceSignal_=signal;}
-        if(reflections_&&reflections_->ready()){reflections_->setEnvironment(environment.skyRadiance);reflections_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive());reflections_->prepareFrame(*store_,sf,surfaceSignalEpoch_);}
-        if(atmosphere_)atmosphere_->prepareFrame(sf,surfaceGeometryEpoch_,surfaceMaterialEpoch_);
+        const GiEnvironment environment = declaredEnvironment(atmosphere_.get(), options_);
+        surfaceEpochs_.update(*store_,
+                              {.scene = sceneEpoch_,
+                               .rtGeometry = rt_ ? rt_->geometryRevision() : 0,
+                               .pipeline = pipelines_->generation()},
+                              lights_, environment, directLighting_ ? directLighting_->lightRevision() : 0);
+        if (reflections_ && reflections_->ready()) {
+            reflections_->setEnvironment(environment.skyRadiance);
+            reflections_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive());
+            reflections_->prepareFrame(*store_, sf, surfaceEpochs_.signal());
+        }
+        if (atmosphere_) atmosphere_->prepareFrame(sf, surfaceEpochs_.geometry(), surfaceEpochs_.material());
         const u32 flags=(options_.shadows!=ShadowMode::Off?1u:0u) | (options_.directLighting!=DirectLightingMode::Legacy?2u:0u) | (options_.gi!=GiMode::Off?4u:0u) | (gi_&&gi_->backAvailable()?RESOLVE_GI_BACK:0u) |
                         (options_.reflections!=ReflectionMode::Off && reflections_&&reflections_->ready()?8u:0u) | (reflections_&&reflections_->ready()?16u|RESOLVE_EXTERNAL_DIFFUSE:0u) |
                         // F15.3: a material scenario without the reflection composite has the
@@ -1726,7 +1731,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const FrameObservation observation{.slot = frame.slot,
                                        .index = frame.index,
                                        .presented = presentedFrames_,
-                                       .view = currentView_,
+                                       .view = viewIndex,
                                        .cameraCut = viewCameraCut,
                                        .historyValid = temporal.historyValid != 0,
                                        .jitter = {temporal.jitter[0], temporal.jitter[1]},
@@ -1741,7 +1746,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
                              .unjitteredViewProjection = unjittered,
                              .time = sceneTime_,
                              .sceneEpoch = sceneEpoch_,
-                             .signalEpoch = surfaceSignalEpoch_,
+                             .signalEpoch = surfaceEpochs_.signal(),
                              .bench = *activeBench_,
                              .store = *store_,
                              .lights = lights_,
@@ -1888,13 +1893,8 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     if (!checks_->submitted(observation, check)) exitCode_ = 1;
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
-    if (mesh_) {
-        hizRegistry_.write(currentView_,&projected[0][0]);
-        history().sceneTime = sceneTime_;
-        history().cameraPosition = camPos;
-        history().cameraFront = camera_->getFront();
-    }
-    if (meshletCheckFrame && !checks_->checkMeshlets(observation, hizHistory())) exitCode_ = 1;
+    if (mesh_) viewHistory_.publish(viewIndex, eye, &projected[0][0]);
+    if (meshletCheckFrame && !checks_->checkMeshlets(observation, viewHistory_.get(viewIndex))) exitCode_ = 1;
     if (!captures_->submitted(observation)) exitCode_ = 1;
     // F4.1: no overlap between consecutive frames on the GPU.
     if (options_.gpuTimingSerial) context_->waitIdle();
