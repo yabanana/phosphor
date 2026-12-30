@@ -513,7 +513,7 @@ bool hostRulesHold(const std::string& cpp, const std::string& header) {
     if (bounds == std::string::npos || featured == std::string::npos || !(bounds < blendAt && blendAt < featured)) return false;
     const size_t prepare = cpp.find("void prepare(const SceneStore& store");
     const size_t requestAt = cpp.find(request);
-    const size_t call = cpp.find("fullCasterBounds(store,f);");
+    const size_t call = cpp.find("fullCasterBounds(store);");
     const size_t readyAt = cpp.find(ready);
     if (prepare == std::string::npos || call == std::string::npos || !(prepare < requestAt && requestAt < call && call < readyAt)) return false;
     return countOf(header, "[[nodiscard]] bool coverageMapReady() const;") == 1u;
@@ -533,8 +533,8 @@ TEST_CASE("F16 18b: the host activation, request, readiness and corruption lines
                     "params.corruption=options.debugLightingCorrupt<=4?options.debugLightingCorrupt:0;"),
         header));
     // Canary: the request moved after the fullCasterBounds call.
-    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "        if(coverageRequested)requestTransmitPipelines();\n        fullCasterBounds(store,f);\n",
-                                          "        fullCasterBounds(store,f);\n        if(coverageRequested)requestTransmitPipelines();\n"),
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "        if(coverageRequested)requestTransmitPipelines();\n        fullCasterBounds(store);\n",
+                                          "        fullCasterBounds(store);\n        if(coverageRequested)requestTransmitPipelines();\n"),
                               header));
     // Canary: the base wantTransmissive line restored.
     CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "bool wantTransmissive=(transmissive||blended) && settings.mode==ShadowTechnique::Cascaded;",
