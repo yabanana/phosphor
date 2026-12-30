@@ -176,8 +176,7 @@ struct SceneStore::Impl {
     // first record of material i's group (NONE: not extended).
     std::vector<GPUMaterialExtRecord> ext_;
     std::vector<u32>              matGroup_, extFree_; // extFree_: free group ids
-    // F15.1 (ticket 22): per-slot texture-transform blocks (MATERIAL_TT_RECORDS = adjacent groups): matTt_[i] = first record of material
-    // i's block (NONE: none), ttFree_ = first group id of each free block.
+    // matTt_[i] names the first record of a transform block (NONE if absent). ttFree_ stores first group IDs.
     std::vector<u32>              matTt_, ttFree_;
     std::vector<u8>               layerTarget_; // library material i is a layer of some stack (its transform is evaluated on the GPU even when uniform)
     u32 extHigh_ = 0; // groups handed out
@@ -1734,8 +1733,9 @@ struct SceneStore::Impl::MaterialCheck {
 
     // A failed claim ends verification. No rollback is needed for this local table.
     Claim claim(u32 first, u32 count, Use use) {
-        if (u64(first) + count > groups.size()) return Claim::Invalid;
-        for (u32 g = first; g < first + count; ++g) {
+        const u64 end = u64(first) + count;
+        if (end > groups.size()) return Claim::Invalid;
+        for (u32 g = first; g < end; ++g) {
             if (groups[g] != Use::Unseen) return Claim::Shared;
             groups[g] = use;
         }
@@ -1750,10 +1750,12 @@ struct SceneStore::Impl::MaterialCheck {
 
     // A placement waiting for its replacement still owns the previous material's storage.
     std::string kept(EntityID e, u32 idx) {
-        const u32 group = store.matGroup_[idx];
-        const u32 named = store.materials_[idx].extensionIndex;
-        if (group != NONE && ((named != group && named != MATERIAL_EXTENSION_INVALID) || own(group, 1) != Claim::Ok))
-            return fmt("entity %u: kept material's extension group %u invalid or shared", e, group / MATERIAL_EXT_RECORDS);
+        if (const u32 record = store.matGroup_[idx]; record != NONE) {
+            const u32 named = store.materials_[idx].extensionIndex;
+            const bool foreign = named != record && named != MATERIAL_EXTENSION_INVALID;
+            if (foreign || own(record, 1) != Claim::Ok)
+                return fmt("entity %u: kept material's extension group %u invalid or shared", e, record / MATERIAL_EXT_RECORDS);
+        }
         const u32 block = store.matTt_[idx];
         if (block == NONE) return {};
         const Claim result = own(block, MATERIAL_TT_GROUPS);
@@ -1764,16 +1766,15 @@ struct SceneStore::Impl::MaterialCheck {
 
     std::string transforms(u32 idx, const MaterialDescription* desc, const MaterialContent* whole, GPUMaterial& expected) {
         const u32 block = store.matTt_[idx];
-        const bool needed = desc && ttFlagBits(idx < layerTargets.size() && layerTargets[idx], *desc) != 0u;
-        expected.textureTransformIndex = needed ? block : 0u;
+        expected.textureTransformIndex = desc ? block : 0u;
         if (block == NONE) {
-            if (needed) return fmt("material %u: transform needed without a block", idx);
+            if (desc) return fmt("material %u: transform needed without a block", idx);
             return {};
         }
         const Claim result = own(block, MATERIAL_TT_GROUPS);
         if (result == Claim::Invalid) return fmt("material %u: bad transform block %u", idx, block);
         if (result == Claim::Shared) return fmt("material %u: transform block %u shared", idx, block / MATERIAL_EXT_RECORDS);
-        const auto want = needed ? packTextureTransforms(*desc, true, store.ttDebugBits_) : TextureTransformBlock{};
+        const auto want = desc ? packTextureTransforms(*desc, true, store.ttDebugBits_) : TextureTransformBlock{};
         const auto* actual = whole ? whole->tt.data() : store.ext_.data() + block;
         for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k)
             if (!sameBytes(actual[k], want[k])) return fmt("material %u: transform record %u differs", idx, k);
@@ -1813,8 +1814,11 @@ struct SceneStore::Impl::MaterialCheck {
         const auto it = store.heldEdits_.find(idx);
         const HeldEdit* held = it == store.heldEdits_.end() ? nullptr : &it->second;
         const MaterialContent* whole = held && held->content ? &*held->content : nullptr;
-        setDescriptionFlags(expected, desc, descriptions, idx < layerTargets.size() && layerTargets[idx]);
-        if (auto err = transforms(idx, desc, whole, expected); !err.empty()) return err;
+        const bool layer = idx < layerTargets.size() && layerTargets[idx];
+        setDescriptionFlags(expected, desc, descriptions, layer);
+        // Determine the block obligation from the description independently of the packed flags.
+        const auto* transform = desc && ttFlagBits(layer, *desc) ? desc : nullptr;
+        if (auto err = transforms(idx, transform, whole, expected); !err.empty()) return err;
         if (auto err = extensions(idx, desc, whole, expected); !err.empty()) return err;
 
         const auto& gates = store.gates_;
@@ -1831,10 +1835,10 @@ struct SceneStore::Impl::MaterialCheck {
             const bool addsRoute = gates.routeFormAdded(applied, expected);
             if (blend && !(expected.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
             if (!blend && !addsRoute) return fmt("material %u: route hold without a routed form added", idx);
-            // A changed pipeline union can justify a whole hold even without a route change.
-            const bool keepsForm = addsRoute || (blend && gates.routed(applied));
-            const bool unionForm = blend && pipelineFeatures(expected) != pipelineFeatures(applied);
-            if (whole ? !(keepsForm || unionForm) : keepsForm)
+            // Route holds always add a form. For BLEND alone, a pipeline change permits either representation.
+            const bool mustHoldWhole = addsRoute || gates.routed(applied);
+            const bool mayHoldWhole = mustHoldWhole || pipelineFeatures(expected) != pipelineFeatures(applied);
+            if (whole ? !mayHoldWhole : mustHoldWhole)
                 return fmt("material %u: held whole iff it adds a routed form, its drawn record is routed or it moves the union", idx);
             if (whole) {
                 if (!sameBytes(whole->record, expected)) return fmt("material %u: held desired record differs", idx);
@@ -1871,16 +1875,19 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     const auto& hier = ecs.getArray<HierarchyComponent>();
     const auto& mot  = ecs.getArray<MotionComponent>();
 
-    const GPUMaterial fallback = toGPUMaterial(MaterialComponent{});
     std::span<const GPUMaterial> library = scene.materials();
-    if (library.empty()) library = {&fallback, 1};
+    GPUMaterial fallback;
+    if (library.empty()) {
+        fallback = toGPUMaterial(MaterialComponent{});
+        library = {&fallback, 1};
+    }
     const u32 libRegion = static_cast<u32>(library.size());
     if (libRegion != libRegion_) return fmt("library size %u != %u", libRegion, libRegion_);
     if (materials_.size() < libRegion) return "materials_ smaller than the library";
     MaterialCheck check(*this, scene);
-    const auto& descriptions = scene.materialDescriptions();
+    const size_t authored = std::min(scene.materials().size(), check.descriptions.size());
     for (u32 i = 0; i < libRegion; ++i) {
-        const auto* desc = i < descriptions.size() && !scene.materials().empty() ? &descriptions[i] : nullptr;
+        const auto* desc = i < authored ? &check.descriptions[i] : nullptr;
         if (auto err = check.material(i, library[i], desc); !err.empty()) return "library " + err;
     }
     const u32 meshCount = scene.getMeshCount();
@@ -2068,11 +2075,18 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     }
 
     // Material counts include unreferenced records.
+    u32 counts[MATERIAL_FEATURE_COUNT] = {}, visCounts[MATERIAL_FEATURE_COUNT] = {};
     u32 emissive = 0, blendMaterials = 0;
     for (u32 i = 0; i < materials_.size(); ++i) {
         const GPUMaterial& m = materials_[i];
         emissive += isEmissive(m);
         blendMaterials += (m.flags & MATERIAL_FLAG_BLEND) != 0u;
+        const u32 bits = materialFeatureBits(m);
+        const u32 visibleBits = gates_.routed(m) ? 0u : bits;
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) {
+            counts[f] += (bits >> f) & 1u;
+            visCounts[f] += (visibleBits >> f) & 1u;
+        }
         if (i >= libRegion && !matUsed[i - libRegion] && !isZero(m)) return fmt("free material %u not zero", i);
     }
     if (emissive != emissiveCount_) return "emissive count differs";
@@ -2146,16 +2160,6 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (lqInstances != lqInstances_) return "liquid instance count differs";
     }
     if (auto err = check.finish(); !err.empty()) return err;
-    // Count both feature sets directly from the applied records.
-    u32 counts[MATERIAL_FEATURE_COUNT] = {}, visCounts[MATERIAL_FEATURE_COUNT] = {};
-    for (const GPUMaterial& m : materials_) {
-        const u32 bits = materialFeatureBits(m);
-        const u32 visibleBits = gates_.routed(m) ? 0u : bits;
-        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) {
-            counts[f] += (bits >> f) & 1u;
-            visCounts[f] += (visibleBits >> f) & 1u;
-        }
-    }
     for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
         if (counts[f] != features_.feature[f]) return fmt("feature %u count differs", f);
     for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <string>
 
 using namespace phosphor;
 
@@ -250,6 +251,7 @@ TEST_CASE("Store: equal materials still own distinct groups and every transform 
 
     const u32 index = w.store.materialIndexOf(b);
     const u32 block = w.material(b).textureTransformIndex;
+    REQUIRE(u64(block) + MATERIAL_TT_RECORDS <= w.store.extensions().size());
     const u32 last = block + MATERIAL_TT_RECORDS - 1;
     const std::string prefix = "entity " + std::to_string(b) + ": material " + std::to_string(index) + ": ";
     // Corrupt only the mirror of this mutable fixture. The allocation tables stay balanced.
@@ -261,9 +263,9 @@ TEST_CASE("Store: equal materials still own distinct groups and every transform 
         CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "bad extension index " + std::to_string(other));
     }
     SUBCASE("the last record belongs to a live block") {
-        REQUIRE(last < w.store.extensions().size());
         const_cast<GPUMaterialExtRecord&>(w.store.extensions()[last]).w[0] ^= 1u;
-        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "transform record " + std::to_string(MATERIAL_TT_RECORDS - 1) + " differs");
+        const auto error = prefix + "transform record " + std::to_string(MATERIAL_TT_RECORDS - 1) + " differs";
+        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == error);
     }
     SUBCASE("the last group must be zero after release") {
         w.ecs.destroyEntity(b);
