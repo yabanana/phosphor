@@ -241,6 +241,40 @@ TEST_CASE("F15.1 ticket 22: the store allocates a transform block, flags the mat
     CHECK((w.material(c).flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) != 0u);
 }
 
+TEST_CASE("Store: equal materials still own distinct groups and every transform record is checked") {
+    TtWorld w;
+    const auto desc = std::make_shared<const MaterialDescription>(perSlotDescription());
+    const EntityID a = w.add(desc);
+    const EntityID b = w.add(desc);
+    w.frame();
+
+    const u32 index = w.store.materialIndexOf(b);
+    const u32 block = w.material(b).textureTransformIndex;
+    const u32 last = block + MATERIAL_TT_RECORDS - 1;
+    const std::string prefix = "entity " + std::to_string(b) + ": material " + std::to_string(index) + ": ";
+    // Corrupt only the mirror of this mutable fixture. The allocation tables stay balanced.
+    SUBCASE("a record names the other material's group") {
+        const u32 other = w.material(a).extensionIndex;
+        REQUIRE(other != MATERIAL_EXTENSION_INVALID);
+        REQUIRE(other != w.material(b).extensionIndex);
+        const_cast<GPUMaterial&>(w.material(b)).extensionIndex = other;
+        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "bad extension index " + std::to_string(other));
+    }
+    SUBCASE("the last record belongs to a live block") {
+        REQUIRE(last < w.store.extensions().size());
+        const_cast<GPUMaterialExtRecord&>(w.store.extensions()[last]).w[0] ^= 1u;
+        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "transform record " + std::to_string(MATERIAL_TT_RECORDS - 1) + " differs");
+    }
+    SUBCASE("the last group must be zero after release") {
+        w.ecs.destroyEntity(b);
+        w.frame();
+        REQUIRE(last < w.store.extensions().size());
+        const_cast<GPUMaterialExtRecord&>(w.store.extensions()[last]).w[0] ^= 1u;
+        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == "free extension group " + std::to_string(last / MATERIAL_EXT_RECORDS) + " not zero");
+    }
+    CHECK(w.store.verifyPools().empty());
+}
+
 TEST_CASE("F15.1 ticket 22: withTextureTransform appends constant 26 once; a descriptor without it keeps its key") {
     using namespace pipe::forward;
     const pipe::PipelineDesc base = genericDesc(rg::Format::BGRA8Srgb);
