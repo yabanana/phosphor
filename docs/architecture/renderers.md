@@ -1,5 +1,7 @@
 # Chi prepara e chi usa i dati dei renderer
 
+> Analisi storica di `f46a669a`. Per la candidata attuale leggi la [review dei quattro interventi](simplification.md).
+
 Seconda review di [Engine](engine.md), base `121a6351`. Il percorso analizzato va da [Engine::frame](../../src/app/engine.cpp) ai draw forward e al fallback indicizzato della visibilità. Include la preparazione della diffusione e del cammino casuale sotto la superficie. L’ordine dei pass, gli shader e i layout GPU restano quelli della base.
 
 ## Decisione

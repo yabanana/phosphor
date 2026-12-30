@@ -1,5 +1,7 @@
 # Engine e le responsabilità del frame
 
+> Analisi storica di `121a6351`. Per la candidata attuale leggi la [review dei quattro interventi](simplification.md).
+
 Review del ramo locale a partire da `35b0462f`. Il primo intervento riguarda lo storico per vista e le revisioni condivise. La tabella distingue le responsabilità già separate dalle proposte che restano da verificare.
 
 ## Contratto del chiamante

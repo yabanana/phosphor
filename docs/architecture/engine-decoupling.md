@@ -1,5 +1,7 @@
 # Engine, simulazione e statistiche
 
+> Analisi storica di `59f587d1`. Per la candidata attuale leggi la [review dei quattro interventi](simplification.md).
+
 Review dalla base `44d7ac3a` dopo la [preparazione del frame](frame-preparation.md). L’obiettivo è ridurre il numero di regole che richiedono di aprire Engine. Il chiamante continua a costruire il motore, eseguire `run()` e leggere il codice di uscita.
 
 **Giudizio.** Il cambiamento più utile è che Engine può eseguire uno scenario senza conoscere le sue traiettorie e registrare un frame senza conoscere i vettori dei campioni. Il volume effettivo del codice resta quasi invariato. Il ramo è una candidata per la review. L’obiettivo di 9/10 su ogni asse è ancora aperto.

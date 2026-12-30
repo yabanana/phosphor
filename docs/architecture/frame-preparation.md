@@ -1,5 +1,7 @@
 # Preparazione del frame in Engine
 
+> Analisi storica di `44d7ac3a`. Per la candidata attuale leggi la [review dei quattro interventi](simplification.md).
+
 Terza review, a partire da `f46a669a`. Segue le analisi di [Engine](engine.md) e dei [renderer](renderers.md). Il chiamante è `Engine::step`. Quando manca il drawable, `frame` restituisce un risultato vuoto e il chiamante lascia fermi i contatori di presentazione. Su un frame inviato riceve il tempo di attesa e di compilazione del grafo. Rimangono osservabili anche immagini, guida temporale, metadati delle catture, errori e report.
 
 ## Responsabilità
