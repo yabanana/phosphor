@@ -53,6 +53,7 @@
 #include "renderer/rt_proxy_transition.h"
 #include "renderer/cull_reference.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/forward_frame_inputs.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
@@ -1559,8 +1560,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     constants.debugMode  = static_cast<u32>(settings_.debugMode);
     constants.exposure = effectiveExposure;
     constants.frameIndex = static_cast<u32>(frame.index);
-    constants.dfgTable = renderer_->dfgTableAddress(); // F15 (FrameConstants::dfgTable)
-    constants.sheenTable = renderer_->sheenTableAddress(); // F15.1 ticket 10 (FrameConstants::sheenTable)
     setF16ParticleView(constants); // F16 ticket 32: FrameConstants::view and the near plane of the particle order
 
 
@@ -1588,7 +1587,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const Clock::time_point s3 = Clock::now();
     prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
-    constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
     // F16 closure (OIT5, sixth review item 5): a scene upload through the whole-mirror staging route (waitIdle + loadAll: a forced
     // full, a reallocation, a sync past the staging threshold -- item 1) is flagged like a switch frame -- excluded from the hitch
     // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
@@ -1749,6 +1747,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
         visibility_->prepareLighting(flags, shadows_->sunIndex(), environment.skyRadiance, environment.sunAngularRadius);
     }
+    bindForwardFrame(*renderer_, mesh_.get(), visibility_.get(), directLighting_.get());
     const FrameObservation observation{.slot = frame.slot,
                                        .index = frame.index,
                                        .presented = presentedFrames_,

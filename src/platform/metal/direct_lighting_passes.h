@@ -3,6 +3,7 @@
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/shadow_passes.h"
 #include "renderer/gpu_types.h"
+#include "renderer/forward_frame_inputs.h"
 #include "rendergraph/render_graph.h"
 #include <memory>
 namespace phosphor {
@@ -33,6 +34,7 @@ public:
     /// F15.1 (ticket 06): the per-pixel lobe guide (invalid ref when the scene union is 0: nothing is allocated).  The
     /// ref is the final version of the frame (after the guide kernel, the indexed receivers and the pack pass).
     [[nodiscard]] rg::BufferRef lobeGuideRef() const;
+    [[nodiscard]] ForwardFrameInputs::Guide receiverGuide() const;
     /// True when this frame's guide was written by the producers specialised for the scene's feature union (not by a
     /// base-pipeline fallback while they compile): mirrored by GPUDIParams::flags DI_LOBE_GUIDE_VALID.
     [[nodiscard]] bool lobeGuideValid() const;

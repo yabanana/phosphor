@@ -21,6 +21,7 @@ namespace phosphor {
 class GpuScene;
 class PipelineCache;
 class SceneStore;
+struct ForwardFrameInputs;
 
 // ---------------------------------------------------------------------------
 // SceneRenderer -- the scene's GPU work on Metal 4.
@@ -74,10 +75,11 @@ public:
     void loadScene(const SceneStore& store);
 
     /// Frame: stage the store's deltas, write constants/lights/parameters into
-    /// the frame ring, bind everything, choose the forward variant.  `store`
+    /// the frame ring, and choose the forward variant. Completes the table
+    /// addresses in `constants` after staging can reallocate the scene. The store
     /// must stay alive until the frame is encoded.  Returns the bytes the CPU
     /// wrote for the scene (deltas, copies, constants, lights).
-    u64 prepareFrame(const SceneStore& store, std::span<const GPULight> lights, const FrameConstants& constants,
+    u64 prepareFrame(const SceneStore& store, std::span<const GPULight> lights, FrameConstants& constants,
                      MTL::GPUAddress textureTable, const FrameParams& params);
 
     // --- Render graph (Engine::declareFrameGraph) ----------------------------------
@@ -85,7 +87,7 @@ public:
     /// update, Scene transforms, and with on Instance cull + Draw build).
     /// F6: `afterCull` (mesh path) declares its passes right after Instance
     /// cull and returns the buffer holding the draw gate, which Draw build
-    /// then reads (see setDrawGate).
+    /// then reads. The physical address comes from the current frame.
     void addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,
                           const std::function<rg::BufferRef(rg::RenderGraph&)>& afterCull = {});
     /// F6: the instance cull flags and visible list of the graph (read by the
@@ -113,7 +115,13 @@ public:
     void encode(MTL4::RenderCommandEncoder* encoder, u32 chunk = 0, u32 chunks = 1) const;
     /// F4.7: the same draws (same bindings, viewport, cull state, ICB) with
     /// another pipeline.  With `depthTest` the reverse-Z depth state is used.
-    void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride = nullptr) const;
+    struct OverlayLighting {
+        MTL::GPUAddress params;
+        std::array<MTL::ResourceID, 4> textures; // sun, direct, front GI, back GI
+    };
+    void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest,
+                       MTL::DepthStencilState* depthOverride = nullptr,
+                       const std::optional<OverlayLighting>& lighting = std::nullopt) const;
     /// F16 ticket 13b (directive N9): the GPU-driven branch of encodeForward with the CALLER's pipeline, table, depth state
     /// and viewport: sets the pipeline, binds `table` for Vertex | Fragment, sets `depth` (when non-null) and `viewport`
     /// through the tracked helpers, and executes the three class ranges of the frame's ICB in class order (one
@@ -136,16 +144,8 @@ public:
     void setIcbRayTracing(bool on) { buffers_.setIcbRayTracing(on); }
 
     // --- F6 mesh path -------------------------------------------------------------
-    /// Address of the draw gate word for this frame's Draw build (default: a
-    /// constant 1, every bucket drawn).  The mesh path passes its overflow
-    /// word, so the ICB stays empty unless the meshlet candidates overflowed.
-    void setTemporalInputs(MTL::GPUAddress previousInstances, MTL::GPUAddress temporalParams);
-    /// F15.1 (ticket 06): the lobe guide buffer and the frame's GPUDIParams, read by the indexed overflow
-    /// receivers of scenes with material features (forward_di_receiver_guide_fs).
-    void setLobeGuideInputs(MTL::GPUAddress guide, MTL::GPUAddress diParams);
-    void setLightingInputs(MTL::GPUAddress params, MTL::Texture* sun, MTL::Texture* local, MTL::Texture* gi, MTL::Texture* giBack);
+    void bindFrameInputs(const ForwardFrameInputs& inputs);
     [[nodiscard]] MTL::Buffer* indexBuffer() const { return indexBuffer_; }
-    void setDrawGate(MTL::GPUAddress gate) { drawGate_ = gate; }
     /// The indexed fallback of one cull class inside the mesh path's render
     /// encoder: forward pipeline, forward arguments, the class's ICB range.
     /// The caller has set the class's cull state and the depth state.
@@ -157,10 +157,6 @@ public:
     /// materialExtensions and vertexColors set): the source of the transparent fragments' copy.
     [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
-    /// F15: the DFG table as a buffer (FrameConstants::dfgTable).
-    [[nodiscard]] MTL::GPUAddress dfgTableAddress() const { return dfgTable_->gpuAddress(); }
-    /// F15.1 (ticket 10): the sheen albedo table as a buffer (FrameConstants::sheenTable).
-    [[nodiscard]] MTL::GPUAddress sheenTableAddress() const { return sheenTable_->gpuAddress(); }
     /// F15.1: the material extension buffer (FrameConstants::materialExtensions); 0 without extended materials.
     [[nodiscard]] MTL::GPUAddress materialExtensionsAddress() const {
         return buffers_.extensions() ? buffers_.extensions()->gpuAddress() : 0;
@@ -253,11 +249,10 @@ private:
     rg::BufferRef   graphData_;
     rg::BufferRef   graphFrame_;
     GpuDrivenMode   graphMode_ = GpuDrivenMode::Off;
-    // F6: draw gate (setDrawGate), constant-1 default.
+    // Indexed rendering without meshlets and the transparent ICB draw every visible bucket.
     MTL::Buffer*    drawGateOpen_ = nullptr;
     MTL::Buffer*    dfgTable_ = nullptr; // F15: shared, written once at creation
     MTL::Buffer*    sheenTable_ = nullptr; // F15.1 (ticket 10): shared, written once at creation
-    MTL::GPUAddress drawGate_     = 0;
     MTL::GPUAddress frameConstants_ = 0;
     MTL::GPUAddress lightsAddress_  = 0;
     FrameConstants  frameConstantsData_{}; // F16 ticket 14a: the record uploaded at frameConstants_

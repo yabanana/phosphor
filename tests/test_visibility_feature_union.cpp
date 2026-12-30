@@ -392,9 +392,9 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "lobeFeatureUnion(") == 1u);
     CHECK(countOf(direct, "constu32kernelUnion=s.featureUnion();") == 1u);
     CHECK(countOf(direct, "kernelUnion,[&]") == 3u);
-    // The forward receivers' guide slots are bound every frame, also without a guide.
-    CHECK(countOf(direct, "scene.setLobeGuideInputs(") == 1u);
-    CHECK(countOf(direct, "scene.setLobeGuideInputs(slot.lobeGuide?slot.lobeGuide->gpuAddress():paramsAddress,paramsAddress);") == 1u);
+    // The slot comes from the current frame. The binding tests exercise both receiver addresses.
+    CHECK(countOf(direct, "auto*guide=impl_->slots[impl_->frame.slot].lobeGuide;") == 1u);
+    CHECK(countOf(direct, "return{guide?guide->gpuAddress():params,params};") == 1u);
     // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
     // resolve on featureless pixels), and so does the subsurface glass walk.
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);

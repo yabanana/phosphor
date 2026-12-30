@@ -228,8 +228,6 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
     uploaded.materialExtensions = scene_.materialExtensionsAddress(); // F15.4 / F15.1 ticket 22: alpha tests read stacks and transforms
     std::memcpy(temporalUpload.cpu, &uploaded, sizeof(uploaded));
     temporalAddress_ = temporalUpload.gpu;
-    scene_.setTemporalInputs(previousInstances_[view_]->gpuAddress(), temporalAddress_);
-    mesh_.setTemporalInputs(temporalAddress_);
     // F15.1: with material features every shading pipeline is the one specialised by the scene's
     // feature union (the all-lobes reference while it compiles); union 0 keeps today's handles.
     // Ticket 17: a scene with volumetric subsurface also sets SSS_OUTPUT (constant 23) on the compute resolve and the overflow fallback
@@ -688,11 +686,14 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
             b.setProfileShaders(lighting_ ? "forward_surface_vs,forward_surface_lit_fs" : "forward_vs,forward_surface_fs");
         },
         [this](PassContext &ctx) {
-            if (lighting_) scene_.setLightingInputs(lightingAddress_, static_cast<MTL::Texture*>(ctx.texture(sun_)),
-                                                     static_cast<MTL::Texture*>(ctx.texture(direct_)),
-                                                     static_cast<MTL::Texture*>(ctx.texture(indirect_)),
-                                                     static_cast<MTL::Texture*>(ctx.texture(indirectBack_)));
-            scene_.encodeOverlay(static_cast<MTL4::RenderCommandEncoder *>(ctx.encoder()), servedFallback_, true, lightingFallbackDepth_);
+            std::optional<SceneRenderer::OverlayLighting> lighting;
+            if (lighting_) {
+                const auto handle = [&](TextureRef ref) { return static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID(); };
+                lighting = SceneRenderer::OverlayLighting{lightingAddress_,
+                                                           {handle(sun_), handle(direct_), handle(indirect_), handle(indirectBack_)}};
+            }
+            scene_.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()), servedFallback_, true,
+                                 lightingFallbackDepth_, lighting);
         });
     if (subsurface_ && walk_) {
         // F15.1 (ticket 17/18, RT tier): the random walk through the real geometry replaces the screen-space diffusion (same inputs, same

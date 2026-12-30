@@ -22,6 +22,7 @@ class GpuScene;
 class PipelineCache;
 class SceneRenderer;
 class SceneStore;
+struct ForwardFrameInputs;
 
 // ---------------------------------------------------------------------------
 // MeshRenderer -- the F6 mesh path (--geometry-path mesh): object + mesh
@@ -123,10 +124,8 @@ public:
     /// After SceneRenderer::prepareFrame (uses its constants/lights addresses).
     void prepareFrame(const SceneStore& store, const GpuScene& scene, const FrameParams& params);
     void requestAllVariants();
-    void setTemporalInputs(MTL::GPUAddress params) {
-        for (auto *table : drawTables_)
-            table->setAddress(params, 16);
-    }
+    [[nodiscard]] MTL::GPUAddress drawGateAddress() const;
+    void bindFrameInputs(const ForwardFrameInputs& inputs);
 
     // --- Render graph -------------------------------------------------------------
     /// The candidate pass (SceneRenderer::addPassesToGraph's afterCull hook);
@@ -136,9 +135,6 @@ public:
     /// Forward B and Hi-Z final.  `color` is updated to the last version.
     /// Returns the depth texture's last version.
     rg::TextureRef addRasterPasses(rg::RenderGraph& graph, rg::TextureRef& color, u32 width, u32 height);
-    /// Import the per-frame resources of the graph for this frame (call
-    /// every frame after the graph is compiled, before execute).
-    void bindFrame(class MetalGraphExecutor& executor, u32 slot) const;
 
     // --- Diagnostics ----------------------------------------------------------------
     struct FrameSet {

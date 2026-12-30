@@ -13,6 +13,7 @@
 #include "platform/metal/render_state_tracker.h"
 #include "platform/metal/scene_renderer.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/forward_frame_inputs.h"
 #include "renderer/mesh_upload.h"
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
@@ -436,8 +437,6 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         params_ = s.gpu;
         std::memcpy(frames_[params.slot].cullParams->contents(), &p, sizeof(p));
     }
-    // Draw gate: the F5 ICB draws only on overflow.
-    scene_.setDrawGate(frames_[params.slot].gate->gpuAddress());
 
     if (options_.visibility) {
         pipeline_ = pipelines_.render(visibilityOpaque_);
@@ -521,6 +520,15 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         MTL::Texture* tex = ph == 0 ? hiz_->history() : hiz_->current();
         if (tex) t->setTexture(tex->gpuResourceID(), MR_TEX_HIZ);
     }
+}
+
+MTL::GPUAddress MeshRenderer::drawGateAddress() const {
+    auto* gate = frames_[frame_.slot].gate;
+    return gate ? gate->gpuAddress() : 0;
+}
+
+void MeshRenderer::bindFrameInputs(const ForwardFrameInputs& inputs) {
+    inputs.bindMesh(drawTables_);
 }
 
 GPUMeshletCounters MeshRenderer::counters(u32 slot) const {
@@ -721,7 +729,6 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
     return depthRef_;
 }
 
-void MeshRenderer::bindFrame(MetalGraphExecutor&, u32) const {}
 
 // ---- encoding --------------------------------------------------------------------------
 

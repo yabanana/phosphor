@@ -118,7 +118,7 @@ class VisibilityRenderer {
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
-    [[nodiscard]] MTL::GPUAddress previousPoseAddress() const { return previousInstances_[view_]->gpuAddress(); }
+    [[nodiscard]] MTL::GPUAddress previousPoseAddress() const { return previousInstances_[view_] ? previousInstances_[view_]->gpuAddress() : 0; }
     rg::TextureRef addPresent(rg::RenderGraph &graph, rg::TextureRef drawable);
     // Post-lighting selection must never retarget the already-declared resolve
     // writes. Encode callbacks bind outputs_ after the whole graph is built.

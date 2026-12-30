@@ -305,8 +305,6 @@ struct DirectLightingPasses::Impl {
         clusterParams={};std::memcpy(clusterParams.view,f.constants.view,64);clusterParams.nearPlane=f.nearPlane;clusterParams.farPlane=1000;
         auto projection=glm::make_mat4(f.unjitteredVP)*glm::inverse(glm::make_mat4(f.constants.view));clusterParams.tanHalfFovX=1.0f/projection[0][0];clusterParams.tanHalfFovY=1.0f/projection[1][1];
         clusterParams.gridX=preset.clusterX;clusterParams.gridY=preset.clusterY;clusterParams.gridZ=preset.clusterZ;clusterParams.capacity=preset.clusterCapacity;clusterParams.lightCount=n;clusterAddress=lighting::upload(c,clusterParams);
-        // Without a guide the served receiver has no lobes, so it never writes slot 11; shader validation wants the slot bound.
-        scene.setLobeGuideInputs(slot.lobeGuide?slot.lobeGuide->gpuAddress():paramsAddress,paramsAddress);
         if(rt){restirConsumer->prepare(f.slot,diServed[Shade]);clusterConsumer->prepare(f.slot,clusterServed);}
     }
     void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];const auto& v=views.at(frame.view).previous;t->setAddress(paramsAddress,0);t->setAddress(currentSurfaces()->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoirs->gpuAddress(),5);t->setAddress(v.surfaces->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);/* without a guide the binding is never read (DI_LOBE_GUIDE_VALID clear); shader validation wants it set */t->setAddress((f.lobeGuide?f.lobeGuide:currentSurfaces())->gpuAddress(),16);}
@@ -432,6 +430,12 @@ MTL::Buffer* DirectLightingPasses::lightsBuffer()const{return impl_->slots[impl_
 u32 DirectLightingPasses::lightCount()const{return impl_->params.lightCount;}u32 DirectLightingPasses::lightRevision()const{return impl_->lightScene.radianceRevision;}u64 DirectLightingPasses::version()const{return impl_->graphVersion;}
 bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocalLighting; }
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
+ForwardFrameInputs::Guide DirectLightingPasses::receiverGuide() const {
+    auto* guide = impl_->slots[impl_->frame.slot].lobeGuide;
+    const auto params = impl_->paramsAddress;
+    // The featureless receiver never writes slot 11, but validation requires a bound address.
+    return {guide ? guide->gpuAddress() : params, params};
+}
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
 u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion; }
 u32 DirectLightingPasses::activationFeatureUnion(const SceneStore& store) const { return impl_->activationUnion(store); }
