@@ -277,6 +277,36 @@ TEST_CASE("Store: equal materials still own distinct groups and every transform 
     CHECK(w.store.verifyPools().empty());
 }
 
+TEST_CASE("Store: a whole hold checks desired bytes separately from the applied references") {
+    TtWorld w;
+    const EntityID e = w.add(nullptr);
+    w.frame();
+    w.store.setBlendGate(false);
+    auto desired = std::make_shared<MaterialDescription>(perSlotDescription());
+    {
+        auto& edit = w.ecs.getComponent<MaterialComponent>(e);
+        edit.blend = true;
+        edit.extension = desired;
+    }
+    w.frame();
+
+    const u32 index = w.store.materialIndexOf(e);
+    REQUIRE(w.store.materialHeld(index));
+    REQUIRE(w.material(e).extensionIndex == MATERIAL_EXTENSION_INVALID);
+    const auto prefix = "entity " + std::to_string(e) + ": material " + std::to_string(index) + ": ";
+    // A missed edit changes the expected packed bytes without changing the retained copy.
+    desired->clearcoat->factor = 0.5f;
+    CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "extension record 0 differs");
+
+    auto& applied = const_cast<GPUMaterial&>(w.material(e));
+    applied.extensionIndex = 1u; // unaligned, so it cannot name the reserved group
+    CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "held record names a foreign group");
+    desired->clearcoat->factor = 1.0f;
+    CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene) == prefix + "held record names a foreign group");
+    applied.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
+}
+
 TEST_CASE("F15.1 ticket 22: withTextureTransform appends constant 26 once; a descriptor without it keeps its key") {
     using namespace pipe::forward;
     const pipe::PipelineDesc base = genericDesc(rg::Format::BGRA8Srgb);

@@ -1810,6 +1810,22 @@ struct SceneStore::Impl::MaterialCheck {
         return {};
     }
 
+    std::string checkHold(u32 idx, const GPUMaterial& expected, const HeldEdit& edit) const {
+        const auto& applied = store.materials_[idx];
+        const auto& gates = store.gates_;
+        const bool blend = edit.kind == HeldEdit::Kind::Blend;
+        const bool addsRoute = gates.routeFormAdded(applied, expected);
+        if (blend && !(expected.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
+        if (!blend && !addsRoute) return fmt("material %u: route hold without a routed form added", idx);
+        // Adding a routed form or changing a routed record requires a whole hold.
+        // Otherwise only a pipeline change permits it. The union at edit time decides.
+        const bool mustHoldWhole = addsRoute || gates.routed(applied);
+        const bool mayHoldWhole = mustHoldWhole || pipelineFeatures(expected) != pipelineFeatures(applied);
+        if (edit.content ? !mayHoldWhole : mustHoldWhole)
+            return fmt("material %u: held whole iff it adds a routed form, its drawn record is routed or it moves the union", idx);
+        return {};
+    }
+
     std::string material(u32 idx, GPUMaterial expected, const MaterialDescription* desc) {
         const auto it = store.heldEdits_.find(idx);
         const HeldEdit* held = it == store.heldEdits_.end() ? nullptr : &it->second;
@@ -1821,25 +1837,17 @@ struct SceneStore::Impl::MaterialCheck {
         if (auto err = transforms(idx, transform, whole, expected); !err.empty()) return err;
         if (auto err = extensions(idx, desc, whole, expected); !err.empty()) return err;
 
-        const auto& gates = store.gates_;
         const auto& applied = store.materials_[idx];
+        const bool neverBlend = store.gates_.blendNever;
         if (store.stripBlend_[idx]) {
-            if (!gates.blendNever) return fmt("material %u: BLEND stripped without setBlendNeverArrives", idx);
+            if (!neverBlend) return fmt("material %u: BLEND stripped without setBlendNeverArrives", idx);
             if (!(expected.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: BLEND stripped from a record without it", idx);
             expected.flags &= ~MATERIAL_FLAG_BLEND;
-        } else if (gates.blendNever && (expected.flags & MATERIAL_FLAG_BLEND)) {
+        } else if (neverBlend && (expected.flags & MATERIAL_FLAG_BLEND)) {
             return fmt("material %u: a blended record not stripped while BLEND never arrives", idx);
         }
         if (held) {
-            const bool blend = held->kind == HeldEdit::Kind::Blend;
-            const bool addsRoute = gates.routeFormAdded(applied, expected);
-            if (blend && !(expected.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
-            if (!blend && !addsRoute) return fmt("material %u: route hold without a routed form added", idx);
-            // Route holds always add a form. For BLEND alone, a pipeline change permits either representation.
-            const bool mustHoldWhole = addsRoute || gates.routed(applied);
-            const bool mayHoldWhole = mustHoldWhole || pipelineFeatures(expected) != pipelineFeatures(applied);
-            if (whole ? !mayHoldWhole : mustHoldWhole)
-                return fmt("material %u: held whole iff it adds a routed form, its drawn record is routed or it moves the union", idx);
+            if (auto err = checkHold(idx, expected, *held); !err.empty()) return err;
             if (whole) {
                 if (!sameBytes(whole->record, expected)) return fmt("material %u: held desired record differs", idx);
                 if ((applied.flags ^ expected.flags) & MATERIAL_FLAG_DOUBLE_SIDED)
