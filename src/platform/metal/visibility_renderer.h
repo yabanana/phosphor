@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 namespace phosphor {
+struct LaunchOptions;
 class PipelineCache;
 class SceneRenderer;
 class MeshRenderer;
@@ -33,7 +34,7 @@ class PassContext;
 class VisibilityRenderer {
   public:
     VisibilityRenderer(MetalContext &context, PipelineCache &pipelines, const SceneRenderer &scene, const MeshRenderer &mesh,
-                       bool binning, bool checks = false, bool tileResolve = false, bool adaptive = false, bool lighting = false);
+                       const LaunchOptions& options);
     ~VisibilityRenderer();
     struct Frame {
         u32 slot;
@@ -52,12 +53,6 @@ class VisibilityRenderer {
     bool check(const GpuScene &geometry);
     [[nodiscard]] bool needsPoseReset(u32 view, u64 bytes) const {
         return view >= previousInstances_.size() || !previousInstances_[view] || bytes > poseCapacity_;
-    }
-    /// F15.2 (ticket 21): --resolve-features all (the resolve of a scene with features uses the all-lobes pipeline, no feature bins:
-    /// the exact-equivalence reference) and --debug-class-drop-lobes (every class bin pipeline compiled without those lobes).
-    /// `classBudget` (--debug-class-budget) shrinks the class table so that the overflow bin is exercised on small fixtures.
-    void setFeatureDebug(bool forceAllLobes, u32 dropLobes, u32 classBudget = VISIBILITY_FEATURE_CLASSES) {
-        forceAllLobes_ = forceAllLobes; dropLobes_ = dropLobes; classBudget_ = classBudget;
     }
     /// Frames resolved through per-class feature bins, and the table of the latest of them.
     [[nodiscard]] u64 featureBinnedFrames() const { return featureBinnedFrames_; }
@@ -78,7 +73,6 @@ class VisibilityRenderer {
     /// F16 ticket 14a: the lighting record of the last prepareLighting (value-initialised before the first): the words the
     /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
     [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
-    [[nodiscard]] bool subsurfaceActive() const { return subsurface_; }
     /// F15.1 (ticket 17/18): the OPTIONAL RT tier of the volumetric subsurface (--subsurface-mode rt-walk).  `rt` = the acceleration structures
     /// (null = the tier is not available: the screen-space diffusion serves, the reason is the caller's to log); `samples` walks per pixel and frame,
     /// `maxSteps` the hard bound of one walk; `flags` = SSS_WALK_* (gpu_types.h).  Call once after construction (it requests the kernel).

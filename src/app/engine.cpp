@@ -213,9 +213,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.featureLastFinal = options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_UNION_UNWAITED; // F16.46 (WP UNION): its control
     pipe::forward::setMaterialModule(options_.debugMaterialModule);
     pipelines_     = std::make_unique<PipelineCache>(*context_, pipelineOptions);
-    renderer_      = std::make_unique<SceneRenderer>(*context_, *pipelines_, options_.pipelineSalt,
-                                                     /*genericOnly*/ options_.debugPipelineFallback,
-                                                     options_.forceVariant);
+    renderer_ = std::make_unique<SceneRenderer>(*context_, *pipelines_, options_);
     if (options_.geometryPath == GeometryPath::Mesh) {
         // F6: Hi-Z backend.  auto = compute (SIMD-group reduction): spike S3
         // measured it bit-exact and faster than the Apple10 sampler path on
@@ -233,53 +231,12 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
             throw std::runtime_error("--overlay overdraw/lights/tilecost redraw the scene with the indexed path: not "
                                      "available with --geometry-path mesh (use --debug-view)");
         }
-        MeshRenderer::Options mo;
-        mo.visibility = options_.visibility;
-        mo.lightingReceivers = opaqueLightingReceivers(options_); // F16.43 decision C: shared with the transparency word
-        mo.cull        = options_.meshletCull;
-        mo.hiz         = hiz;
-        mo.debugView   = options_.debugView == MeshletDebugView::RT ? MeshletDebugView::None : options_.debugView;
-        mo.debugHiZLevel = options_.debugHiZLevel;
-        mo.checks      = options_.debugMeshlets > 0;
-        mo.objectStage = options_.meshletObjectStage;
-        mo.minPixels   = options_.meshletMinPixels;
-        mo.triangleCull = options_.meshletTriangleCull;
-        mo.corrupt     = options_.debugMeshletsCorrupt;
-        mo.salt        = options_.pipelineSalt;
-        mo.genericOnly = options_.debugPipelineFallback;
-        mo.forceVariant = options_.forceVariant;
-        mesh_ = std::make_unique<MeshRenderer>(*context_, *pipelines_, *renderer_, mo);
+        mesh_ = std::make_unique<MeshRenderer>(*context_, *pipelines_, *renderer_, options_, hiz);
     }
     if (options_.visibility)
-        visibility_ = std::make_unique<VisibilityRenderer>(*context_, *pipelines_, *renderer_, *mesh_,
-                                                           options_.materialBinning, options_.debugVisibility,
-                                                           options_.tileResolve, options_.adaptiveShading,
-                                                           opaqueLightingReceivers(options_)); // F16.43 (G43b item 3): the fallback's lighting choice and the alpha tests' share one predicate
-    if (visibility_) visibility_->setFeatureDebug(options_.resolveFeaturesAll, options_.debugClassDropLobes, options_.debugClassBudget);
-    // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes SceneRenderer's forward pipeline (the Forward pass needs
-    // no mesh path, MeshRenderer's phase-A ICB fallback no visibility path): not served, not waited for by the union term.
-    renderer_->setForwardEncoded(!options_.visibility);
+        visibility_ = std::make_unique<VisibilityRenderer>(*context_, *pipelines_, *renderer_, *mesh_, options_);
     if (options_.post) {
-        PostProcessor::Options po;
-        po.physicalFloat32 = opaqueLightingReceivers(options_);
-        po.forceReset = options_.debugUpscalerReset;
-        po.corruptExposure = options_.debugExposureCorrupt;
-        po.jitterVariant = options_.jitterVariant;
-        po.debugMotionScale = options_.debugMotionScale;
-        po.checkCurves = options_.debugPostCurves;
-        po.corruptCurves = options_.debugPostCurvesCorrupt;
-        po.neutralMipBias = options_.debugNeutralMipBias;
-        po.temporal = options_.temporalUpscale;
-        po.isolatedMetalFX = options_.isolatedMetalFX;
-        po.resizeSettleFrames = options_.metalfxResizeSettleFrames;
-        po.debugWorkerCrash = options_.debugMetalFXWorkerCrash;
-        po.debugWorkerDelayMs = options_.debugMetalFXWorkerDelayMs;
-        po.autoExposure = options_.autoExposure;
-        po.tonemap = options_.tonemap;
-        po.sharpening = options_.sharpening;
-        po.whitePoint = options_.toneWhite;
-        po.views = options_.temporalViews;
-        post_ = std::make_unique<PostProcessor>(*context_, *pipelines_, po);
+        post_ = std::make_unique<PostProcessor>(*context_, *pipelines_, options_);
         post_->prewarm(context_->width(), context_->height());
         resolution_ = RenderResolution(options_.renderScale);
     }

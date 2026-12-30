@@ -540,7 +540,7 @@ bool ReflectionPasses::ready() const {
     if(o.ao!=AoMode::Off&&!i.p.compute(i.gtao))return false;if(o.ao==AoMode::RTAO&&i.rt&&!i.p.compute(i.rtao))return false;
     if(o.debugLighting&&!i.p.compute(i.checker))return false;return o.lightingDenoise==LightingDenoiseMode::Off||i.denoise.ready();}
 rg::TextureRef ReflectionPasses::hitDistance()const{return impl_->distance;}rg::TextureRef ReflectionPasses::rawSpecular()const{return impl_->specular;}rg::TextureRef ReflectionPasses::rawAO()const{return impl_->ao;}
-rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
+rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}
 rg::TextureRef ReflectionPasses::filteredIndirectDiffuse()const{return impl_->filteredIndirect;}
 std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{return impl_->denoise.completedCheckpoint(slot,signal);}
 const char* ReflectionPasses::probeSource()const{

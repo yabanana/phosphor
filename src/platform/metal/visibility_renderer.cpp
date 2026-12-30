@@ -1,4 +1,5 @@
 #include "platform/metal/visibility_renderer.h"
+#include "options/launch_options.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
@@ -50,10 +51,11 @@ constexpr std::array<const char *, 6> kNames = {
     "Linear HDR", "Signed normal + roughness", "Diffuse albedo", "Specular albedo", "Motion pixels", "Reactive mask"};
 } // namespace
 VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, const SceneRenderer &s, const MeshRenderer &m,
-                                       bool binning, bool checks, bool tileResolve, bool adaptive, bool lighting)
-    : context_(c), pipelines_(p), scene_(s), mesh_(m), binning_(binning && !tileResolve && !adaptive),
-      tileResolve_(tileResolve), adaptive_(adaptive), checks_(checks), lighting_(lighting) {
-    if (tileResolve && adaptive)
+                                       const LaunchOptions& o)
+    : context_(c), pipelines_(p), scene_(s), mesh_(m), binning_(o.materialBinning && !o.tileResolve && !o.adaptiveShading),
+      forceAllLobes_(o.resolveFeaturesAll), dropLobes_(o.debugClassDropLobes), classBudget_(o.debugClassBudget),
+      lighting_(opaqueLightingReceivers(o)), tileResolve_(o.tileResolve), adaptive_(o.adaptiveShading), checks_(o.debugVisibility) {
+    if (tileResolve_ && adaptive_)
         throw std::invalid_argument("Tile and adaptive shading are separate experiments");
     if (lighting_) {
         auto* d = MTL::DepthStencilDescriptor::alloc()->init();d->setDepthCompareFunction(MTL::CompareFunctionGreaterEqual);

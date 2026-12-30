@@ -141,22 +141,11 @@ TimingSummary summarize(std::vector<float> values) {
 }
 
 void summarizeSamples(const std::vector<FrameRecord>& frames, BenchReport& report) {
-    std::vector<float> frame, cpu, gpu, wait;
-    frame.reserve(frames.size());
-    cpu.reserve(frames.size());
-    gpu.reserve(frames.size());
-    wait.reserve(frames.size());
-    for (const FrameRecord& f : frames) {
-        frame.push_back(f.frameMs);
-        cpu.push_back(f.cpuMs);
-        gpu.push_back(f.gpuMs);
-        wait.push_back(f.waitMs);
-    }
     report.frames  = static_cast<u32>(frames.size());
-    report.frameMs = summarize(std::move(frame));
-    report.cpuMs   = summarize(std::move(cpu));
-    report.gpuMs   = summarize(std::move(gpu));
-    report.waitMs  = summarize(std::move(wait));
+    report.frameMs = summarize(frames, &FrameRecord::frameMs);
+    report.cpuMs   = summarize(frames, &FrameRecord::cpuMs);
+    report.gpuMs   = summarize(frames, &FrameRecord::gpuMs);
+    report.waitMs  = summarize(frames, &FrameRecord::waitMs);
     report.fps     = report.frameMs.mean > 0.0f ? 1000.0f / report.frameMs.mean : 0.0f;
 }
 

@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace phosphor {
+struct LaunchOptions;
 
 class GpuScene;
 class PipelineCache;
@@ -62,8 +63,7 @@ public:
         SceneCorruption corrupt = SceneCorruption::None; // self-check negative controls (this frame only)
     };
 
-    SceneRenderer(MetalContext& context, PipelineCache& pipelines, u32 salt = 0, bool genericOnly = false,
-                  std::optional<u32> forceVariant = std::nullopt);
+    SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options);
     ~SceneRenderer();
 
     SceneRenderer(const SceneRenderer&) = delete;
@@ -161,7 +161,6 @@ public:
     }
     [[nodiscard]] MTL::Buffer* vertexBuffer() const { return vertexBuffer_; }
     /// F15 closure (COLOR_0): the per-vertex colour stream (float4 per vertex, parallel to vertexBuffer()); null without COLOR_0.
-    [[nodiscard]] MTL::Buffer* vertexColorBuffer() const { return vertexColorBuffer_; }
     [[nodiscard]] MTL::GPUAddress vertexColorsAddress() const { return vertexColorBuffer_ ? vertexColorBuffer_->gpuAddress() : 0; }
     [[nodiscard]] bool vertexColorInUse() const { return (pipelineUnion_ & FEATURE_UNION_VERTEX_COLOR) != 0u; }
     [[nodiscard]] MTL::Buffer* meshBuffer() const { return meshBuffer_; }
@@ -182,10 +181,6 @@ public:
     // --- Diagnostics -------------------------------------------------------------
     [[nodiscard]] u32 lastTriangleCount() const { return lastTriangles_; }
     [[nodiscard]] bool usingFallback() const { return usingFallback_; }
-    /// F16.46 (WP UNION) review round 1 (R5): false on the visibility path, whose frames never encode the forward pipeline: prepareFrame
-    /// makes serve()'s requests without serving (no fallback use counted) and unionPipelinesReady asks for nothing.
-    void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
-    [[nodiscard]] bool forwardEncoded() const { return forwardEncoded_; }
     void requestAllVariants();
     [[nodiscard]] static MTL::PixelFormat depthFormat() { return MTL::PixelFormatDepth32Float; }
     [[nodiscard]] const GpuSceneBuffers& buffers() const { return buffers_; }
@@ -218,7 +213,7 @@ private:
     u32                       featureUnion_ = 0, pipelineUnion_ = 0;
     MTL::RenderPipelineState* pipeline_ = nullptr;
     bool                      usingFallback_ = false;
-    bool                      forwardEncoded_ = true; // R5: setForwardEncoded
+    const bool forwardEncoded_; // Visibility still requests variants but never serves the forward pipeline.
     MTL::DepthStencilState*   depthState_ = nullptr;
     MTL4::ArgumentTable*      arguments_  = nullptr; // forward + overlays
 

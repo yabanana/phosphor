@@ -1,4 +1,5 @@
 #include "platform/metal/scene_renderer.h"
+#include "options/launch_options.h"
 #include "renderer/aniso_table.h"
 #include "renderer/dfg_table.h"
 #include "renderer/ms_table.h"
@@ -76,10 +77,9 @@ MTL::Size threads1D(u32 n) { return MTL::Size::Make(std::max(n, 1u), 1, 1); }
 
 } // namespace
 
-SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, u32 salt, bool genericOnly,
-                             std::optional<u32> forceVariant)
-    : context_(context), pipelines_(pipelines), salt_(salt), genericOnly_(genericOnly), forceVariant_(forceVariant),
-      buffers_(context) {
+SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options)
+    : context_(context), pipelines_(pipelines), salt_(options.pipelineSalt), genericOnly_(options.debugPipelineFallback),
+      forceVariant_(options.forceVariant), forwardEncoded_(!options.visibility), buffers_(context) {
     if (forceVariant_ && *forceVariant_ >= pipe::forward::variantCount()) {
         throw std::runtime_error("--force-variant: expected 0.." + std::to_string(pipe::forward::variantCount() - 1));
     }
@@ -359,10 +359,10 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
                                                          : pipe::forward::sceneVariant(lights, store.hasEmissive(),
                                                                                        constants.debugMode);
     variantIndex_ = pipe::forward::variantIndex(variant);
-    pipe::PipelineHandle& handle = genericOnly_ ? generic_ : variants_[pipe::forward::variantIndex(variant)];
+    pipe::PipelineHandle& handle = genericOnly_ ? generic_ : variants_[variantIndex_];
     if (handle == pipe::INVALID_PIPELINE) {
         LOG_INFO("Forward variant %u requested: light types 0x%x, emissive %d, debug mode %u",
-                 pipe::forward::variantIndex(variant), variant.lightTypes, variant.emissive ? 1 : 0, variant.debugMode);
+                 variantIndex_, variant.lightTypes, variant.emissive ? 1 : 0, variant.debugMode);
         handle = pipelines_.request(pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_));
     }
     // F15.1: a scene with material features shades with the pipeline specialised by its feature

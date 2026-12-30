@@ -1,4 +1,5 @@
 #include "platform/metal/post_processor.h"
+#include "options/launch_options.h"
 #include "platform/metal/temporal_worker.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/visibility_renderer.h"
@@ -78,19 +79,19 @@ std::array<double, 3> curveReference(u32 sample, u32 curve, double headroom) {
     return result;
 }
 } // namespace
-PostProcessor::PostProcessor(MetalContext &c, PipelineCache &p, const Options &o)
-    : context_(c), pipelines_(p), options_(o) {
-    if (o.physicalFloat32 && o.temporal)
+PostProcessor::PostProcessor(MetalContext &c, PipelineCache &p, const LaunchOptions &o)
+    : context_(c), pipelines_(p), options_(o), physicalFloat32_(opaqueLightingReceivers(o)) {
+    if (physicalFloat32_ && o.temporalUpscale)
         throw std::invalid_argument("Physical Float32 lighting requires native reconstruction; standard temporal ABI is RGBA16");
-    if (!o.views || o.views > HistoryRegistry::MaxViews)
+    if (!o.temporalViews || o.temporalViews > HistoryRegistry::MaxViews)
         throw std::invalid_argument("Invalid temporal view count");
     clear_ = p.request(kernel("exposure_clear"));
     histogram_ = p.request(kernel("exposure_histogram"));
     reduce_ = p.request(kernel("exposure_reduce"));
     native_ = p.request(kernel("post_native"));
-    if (o.checkCurves || p.harvesting())
+    if (o.debugPostCurves || p.harvesting())
         curveProbe_ = p.request(kernel("post_curve_probe"));
-    if (o.checkCurves)
+    if (o.debugPostCurves)
         curveReadback_ = c.memory().newBuffer(576 * 16, MTL::ResourceStorageModeShared, MemoryCategory::Other,
                                               "Tone curve chart readback");
     for (u32 i = 0; i < 2; ++i) {
@@ -120,9 +121,9 @@ PostProcessor::PostProcessor(MetalContext &c, PipelineCache &p, const Options &o
             throw std::runtime_error("Post argument table creation failed");
     }
     supported_ = MTLFX::TemporalScalerDescriptor::supportsMetal4FX(c.device());
-    if (o.temporal && !supported_)
+    if (o.temporalUpscale && !supported_)
         LOG_WARN("MetalFX Metal 4 temporal unsupported; using native/spatial fallback");
-    for (u32 i = 0; i < o.views; ++i) {
+    for (u32 i = 0; i < o.temporalViews; ++i) {
         auto &v = views_[i];
         v.exposureState =
             c.memory().newBuffer(16, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Exposure state per view");
@@ -166,7 +167,7 @@ void PostProcessor::configure(u32 w, u32 h) {
         if (stableFrames_ < settleFrames())
             ++stableFrames_;
         if (stableFrames_ >= settleFrames())
-            for (u32 i = 0; i < options_.views; ++i)
+            for (u32 i = 0; i < options_.temporalViews; ++i)
                 if (views_[i].requestDeferred && !views_[i].pending.valid())
                     requestScaler(i);
         return;
@@ -179,8 +180,8 @@ void PostProcessor::configure(u32 w, u32 h) {
     height_ = h;
     releaseTargets();
     for (auto &s : slots_)
-        s.output = texture(context_, w, h, options_.physicalFloat32?MTL::PixelFormatRGBA32Float:MTL::PixelFormatRGBA16Float, "Reconstructed HDR");
-    for (u32 i = 0; i < options_.views; ++i) {
+        s.output = texture(context_, w, h, physicalFloat32_?MTL::PixelFormatRGBA32Float:MTL::PixelFormatRGBA16Float, "Reconstructed HDR");
+    for (u32 i = 0; i < options_.temporalViews; ++i) {
         auto &v = views_[i];
         retireAfterFrames(std::move(v.scaler));
         if (usesWorker()) {
@@ -218,7 +219,7 @@ void PostProcessor::scheduleScaler(u32 index) {
         views_[index].requestDeferred = true;
 }
 void PostProcessor::requestScaler(u32 index) {
-    if (!options_.temporal || !supported_)
+    if (!options_.temporalUpscale || !supported_)
         return;
     auto &v = views_[index];
     v.requestDeferred = false;
@@ -251,7 +252,7 @@ void PostProcessor::collectScalers(bool wait) {
     std::erase_if(retiredWorkers_, [](const auto &w) { return w->finished(); });
     if (TemporalWorker::failureCount())
         throw std::runtime_error("MetalFX worker failed; aborting frame");
-    for (u32 i = 0; i < options_.views; ++i) {
+    for (u32 i = 0; i < options_.temporalViews; ++i) {
         auto &v = views_[i];
         if (usesWorker()) {
             if (!v.pendingWorker.valid())
@@ -288,12 +289,16 @@ void PostProcessor::collectScalers(bool wait) {
         LOG_INFO("MetalFX temporal view %u: %s (%ux%u)", i, v.scaler ? "ready" : "native fallback", width_, height_);
     }
 }
+bool PostProcessor::usesWorker() const { return options_.temporalUpscale && options_.isolatedMetalFX && supported_; }
+
+u32 PostProcessor::settleFrames() const { return usesWorker() ? 0 : options_.metalfxResizeSettleFrames; }
+
 void PostProcessor::prewarm(u32 w, u32 h) {
     configure(w, h);
     collectScalers(true);
 }
 bool PostProcessor::temporalReady() const {
-    return options_.temporal &&
+    return options_.temporalUpscale &&
            (usesWorker() ? views_[view_].worker && views_[view_].worker->ready() : bool(views_[view_].scaler));
 }
 const char *PostProcessor::effectiveUpscaler() const {
@@ -327,7 +332,7 @@ GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, u32
     temporal_.viewIndex = view;
     temporal_.frameIndex = static_cast<u32>(frame);
     temporal_.manualExposure = exposure;
-    temporal_.mipBias = options_.neutralMipBias ? 0.0f : std::min(0.0f, std::log2(float(iw) / float(w)));
+    temporal_.mipBias = options_.debugNeutralMipBias ? 0.0f : std::min(0.0f, std::log2(float(iw) / float(w)));
     if (temporalReady()) {
         const auto j = temporalJitter(state.sample);
         temporal_.jitter[0] = j[0];
@@ -342,8 +347,8 @@ GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, u32
                w,
                h,
                options_.tonemap,
-               (options_.autoExposure ? 1u : 0u) | (options_.corruptExposure ? 2u : 0u) |
-                   (options_.corruptCurves ? 4u : 0u),
+               (options_.autoExposure ? 1u : 0u) | (options_.debugExposureCorrupt ? 2u : 0u) |
+                   (options_.debugPostCurvesCorrupt ? 4u : 0u),
                exposureReset ? 1u : 0u,
                temporalReady() ? 1u : 0u,
                dt,
@@ -353,7 +358,7 @@ GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, u32
                std::max(1.0f, headroom),
                1.0f / 1024.0f,
                1024.0f,
-               options_.whitePoint};
+               options_.toneWhite};
     const auto p = context_.frameUploads().allocate(sizeof(params_));
     std::memcpy(p.cpu, &params_, sizeof(params_));
     paramsAddress_ = p.gpu;
@@ -416,15 +421,15 @@ void PostProcessor::encodeUpscale(rg::PassContext &ctx) {
         }
         copy->endEncoding();
         temporal_worker::Request request;
-        request.delayMs = options_.debugWorkerDelayMs;
+        request.delayMs = options_.debugMetalFXWorkerDelayMs;
         request.slot = slot_;
         request.inputWidth = params_.inputWidth;
         request.inputHeight = params_.inputHeight;
-        request.reset = reset_ || options_.forceReset;
+        request.reset = reset_ || options_.debugUpscalerReset;
         request.motionScale = options_.debugMotionScale;
         request.jitterX = temporal_.jitter[0] * (options_.jitterVariant & 1u ? -1.0f : 1.0f);
         request.jitterY = temporal_.jitter[1] * (options_.jitterVariant & 2u ? -1.0f : 1.0f);
-        if (options_.debugWorkerCrash && frame_ + 1 == options_.debugWorkerCrash)
+        if (options_.debugMetalFXWorkerCrash && frame_ + 1 == options_.debugMetalFXWorkerCrash)
             request.command = temporal_worker::Command::CrashForTest;
         const u64 ticket = worker->enqueue(request);
         ctx.externalDependency(
@@ -448,7 +453,7 @@ void PostProcessor::encodeUpscale(rg::PassContext &ctx) {
         s->setJitterOffsetX(temporal_.jitter[0] * (options_.jitterVariant & 1u ? -1.0f : 1.0f));
         s->setJitterOffsetY(temporal_.jitter[1] * (options_.jitterVariant & 2u ? -1.0f : 1.0f));
         s->setDepthReversed(true);
-        s->setReset(reset_ || options_.forceReset);
+        s->setReset(reset_ || options_.debugUpscalerReset);
         s->setFence(fence);
         s->encodeToCommandBuffer(cmd);
         ++temporalFrames_;
@@ -505,7 +510,7 @@ rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer 
     const auto inputFormat=g.resources().at(input_.resource).texture.format;
     if(inputFormat!=Format::RGBA16Float&&inputFormat!=Format::RGBA32Float)
         throw std::invalid_argument("Post requires linear floating-point HDR input");
-    if(inputFormat==Format::RGBA32Float&&!options_.physicalFloat32)
+    if(inputFormat==Format::RGBA32Float&&!physicalFloat32_)
         throw std::invalid_argument("Post cannot narrow physical Float32 HDR to HALF before tone mapping");
     depth_ = scene.depth();
     motion_ = scene.motion();
@@ -518,7 +523,7 @@ rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer 
     stateRef_ = g.importBuffer("Exposure and temporal state per view", {16}, ImportContentsDefined | ImportOutput);
     exposure_ = g.importTexture("Exposure", {Format::R16Float, 1, 1}, ImportOutput);
     output_ = g.importTexture("Reconstructed HDR",
-        {options_.physicalFloat32?Format::RGBA32Float:Format::RGBA16Float, width_, height_}, ImportOutput | ImportPerFrame);
+        {physicalFloat32_?Format::RGBA32Float:Format::RGBA16Float, width_, height_}, ImportOutput | ImportPerFrame);
     g.addPass(
         "Histogram clear", PassType::Compute,
         [&](PassBuilder &b) { histogramRef_ = b.write(histogramRef_, Usage::ShaderWrite, StageDispatch); },
@@ -592,7 +597,7 @@ rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer 
             enc->setArgumentTable(t, MTL::RenderStageFragment);
             enc->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
         });
-    if (options_.checkCurves) {
+    if (options_.debugPostCurves) {
         auto check = g.importBuffer("Tone curve chart", {576 * 16}, ImportOutput);
         g.addPass(
             "Tone curve chart probe", PassType::Compute,

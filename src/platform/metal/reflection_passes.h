@@ -39,7 +39,6 @@ public:
     [[nodiscard]] std::string completedSignalCheckpoint(u32 slot,u32 signal) const;
     // Capture8: actual selected GI E converted once at the current receiver.
     [[nodiscard]] rg::TextureRef filteredIndirectDiffuse() const;
-    [[nodiscard]] rg::BufferRef metadataRef() const;
     [[nodiscard]] const char* probeSource() const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;

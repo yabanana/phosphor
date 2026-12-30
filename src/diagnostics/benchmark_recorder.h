@@ -42,25 +42,24 @@ struct PartialPasses {
 /// The measured frames of a run: their window, their samples and the module counters at their start.  The per-pass
 /// statistics also serve the interactive panel, so the recorder exists without a benchmark.
 class BenchmarkRecorder {
-    struct SceneSamples {
-        std::vector<float> sim, sceneSync, prepare, ui, graph, submit;            // CPU ms
-        std::vector<float> uploadBytes, deltaRecords, cpuCommands;                 // per encoded frame
-        std::vector<float> visible, culledFrustum, culledDistance, culledSize, drawCommands; // GPU counters
-        u32 structureChanges  = 0;
-        u32 queueOverflow     = 0;
-        u32 unacquiredFrames  = 0; // iterations without a drawable
-        u32 forcedFullUploads = 0;
-        std::vector<SceneReport::FullUploadFrame> fullUploadFrames;
-    } scene;
-    struct MeshletSamples {
-        std::vector<float> candidates, drawnA, frustum, cone, historyRejected, drawnB, occludedB, primitives, emitted, sizeCulled;
-        u32 overflowFrames = 0;
-        u32 historyResets  = 0;
-    } meshlets;
-    struct RtSamples {
-        std::vector<float> tlasMs, probeMs, probeNsPerRay;
-        u64 probeRays = 0, alphaTests = 0, opaqueAlphaTests = 0;
-    } rt;
+    // Submissions, completed slots and meshlet results need not have the same count.
+    struct CpuSample {
+        float sim, sync, prepare, ui, graph, submit, uploadBytes, deltaRecords, commands;
+    };
+    struct SceneSample {
+        u32 visible, culledFrustum, culledDistance, culledSize, drawCommands;
+    };
+    struct MeshSample {
+        u32 candidates, drawnA, frustum, cone, historyRejected, drawnB, occludedB, primitives, emitted, sizeCulled;
+    };
+    std::vector<CpuSample> cpu_;
+    std::vector<SceneSample> scene_;
+    std::vector<MeshSample> mesh_;
+    std::vector<SceneReport::FullUploadFrame> fullUploads_;
+    u32 structureChanges_ = 0, queueOverflow_ = 0, unacquired_ = 0, forcedUploads_ = 0;
+    u32 overflowFrames_ = 0, historyResets_ = 0;
+    std::vector<float> tlasMs_, probeMs_, probeNsPerRay_;
+    u64 probeRays_ = 0, alphaTests_ = 0, opaqueAlphaTests_ = 0;
     std::optional<SwitchRecord> pendingSwitch_;
     u32 requests_ = 0;
     double requestMs_ = 0, compileMs_ = 0;
@@ -77,9 +76,9 @@ public:
     };
     void submitted(const SceneSyncStats&, const Submission&);
     void unacquired(const SceneSyncStats&);
-    void structureChanged() { if (started()) ++scene.structureChanges; }
-    void historyReset() { if (started()) ++meshlets.historyResets; }
-    [[nodiscard]] u32 structureChanges() const { return scene.structureChanges; }
+    void structureChanged() { if (started()) ++structureChanges_; }
+    void historyReset() { if (started()) ++historyResets_; }
+    [[nodiscard]] u32 structureChanges() const { return structureChanges_; }
     void sampleScene(const SceneStore&, const GPUSceneCounters&, GpuDrivenMode);
     bool sampleMeshlets(const GPUMeshletCounters&, bool triangleCull);
     void sampleRt(const GPURtCounters&);

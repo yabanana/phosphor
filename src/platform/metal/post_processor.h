@@ -12,24 +12,13 @@
 #include <memory>
 
 namespace phosphor {
+struct LaunchOptions;
 class PipelineCache;
 class VisibilityRenderer;
 class TemporalWorker;
 class PostProcessor {
   public:
-    struct Options {
-        bool physicalFloat32 = false;
-        bool temporal = false, autoExposure = false, corruptExposure = false, forceReset = false;
-        bool checkCurves = false, corruptCurves = false;
-        bool neutralMipBias = false, isolatedMetalFX = false;
-        u32 debugWorkerCrash = 0, debugWorkerDelayMs = 0;
-        // In-process scalers are requested once the output size has been
-        // stable for this many frames (live resize: no throwaway scalers).
-        u32 resizeSettleFrames = 4;
-        u32 tonemap = 0, views = 1, jitterVariant = 0;
-        float sharpening = 0, whitePoint = 4, debugMotionScale = 1;
-    };
-    PostProcessor(MetalContext &, PipelineCache &, const Options &);
+    PostProcessor(MetalContext &, PipelineCache &, const LaunchOptions &);
     ~PostProcessor();
     void prewarm(u32 width, u32 height);
     GPUTemporalParams prepareFrame(u32 slot, u64 frame, u32 view, u32 inputWidth, u32 inputHeight, u32 width,
@@ -65,16 +54,17 @@ class PostProcessor {
     void requestScaler(u32 view);
     void scheduleScaler(u32 view);
     void retireAfterFrames(std::shared_ptr<MTL4FX::TemporalScaler> scaler);
-    [[nodiscard]] u32 settleFrames() const { return usesWorker() ? 0 : options_.resizeSettleFrames; }
+    [[nodiscard]] u32 settleFrames() const;
     void collectScalers(bool wait);
     void releaseTargets();
     void bind(rg::PassContext &, MTL4::ArgumentTable *);
     void encodeUpscale(rg::PassContext &);
     void finishWorkerCopy(rg::PassContext &);
-    bool usesWorker() const { return options_.temporal && options_.isolatedMetalFX && supported_; }
+    bool usesWorker() const;
     MetalContext &context_;
     PipelineCache &pipelines_;
-    Options options_;
+    const LaunchOptions& options_;
+    const bool physicalFloat32_;
     HistoryRegistry histories_;
     struct View {
         std::shared_ptr<TemporalWorker> worker;

@@ -13,10 +13,10 @@
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <vector>
 
 namespace phosphor {
+struct LaunchOptions;
 
 class GpuScene;
 class PipelineCache;
@@ -55,33 +55,6 @@ class ForwardFrameInputs;
 
 class MeshRenderer {
 public:
-    struct Options {
-        MeshletCull        cull      = MeshletCull::TwoPhase;
-        HiZBuilder::Backend hiz      = HiZBuilder::Backend::Compute;
-        MeshletDebugView   debugView = MeshletDebugView::None;
-        u32                debugHiZLevel = 3; // --debug-view hiz: pyramid level shown
-        /// --debug-meshlets: the graph carries the read-back passes (only
-        /// then: an empty blit encoder is dropped by Metal and would leave
-        /// the next timed unit without a valid timestamp, F4.1).
-        bool               checks = false;
-        bool visibility = false; // F7: R32Uint opaque + masked raster
-        bool lightingReceivers = false; // F10+: alpha footprint matches indexed lighting receivers
-        /// F6.2 APPROXIMATE size cull: meshlets whose projected bound covers
-        /// less than minPixels^2 pixels (0 = off, the exact preset).
-        float              minPixels = 0.0f;
-        /// F6.3 option: per-triangle facing cull + compaction in the mesh
-        /// shader (meshlet_mesh_tricull).  Off by default: slower on M5 Max.
-        bool               triangleCull = false;
-        /// Spike S2: mesh-only pipeline (no object stage, no culling).
-        bool               objectStage = true;
-        /// --debug-meshlets-corrupt: applied on the self-check frames only.  A control that empties a list capacity keeps the
-        /// overflow passes declared in every frame, so the graph does not change on those frames.
-        MeshletCorruption  corrupt = MeshletCorruption::None;
-        u32                salt      = 0;
-        bool               genericOnly = false;
-        std::optional<u32> forceVariant;
-    };
-
     struct FrameParams {
         u32                  slot   = 0;
         u32 viewIndex = 0;
@@ -95,11 +68,12 @@ public:
         bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
         u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
         /// This frame copies the history pyramid phase A tests against (at frame start), and at the end the final depth, the
-        /// current pyramid (phase B's) and the new history (Hi-Z final's); it also applies Options::corrupt.
+        /// current pyramid (phase B's) and the new history (Hi-Z final's); it also applies --debug-meshlets-corrupt.
         bool selfCheck = false;
     };
 
-    MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene, const Options& options);
+    MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene, const LaunchOptions& options,
+                 HiZBuilder::Backend hiz);
     ~MeshRenderer();
     MeshRenderer(const MeshRenderer&) = delete;
     MeshRenderer& operator=(const MeshRenderer&) = delete;
@@ -148,7 +122,7 @@ public:
         MTL::Buffer* counters   = nullptr; // GPUMeshletCounters
         MTL::Buffer* gate       = nullptr; // u32 (overflow)
         MTL::Buffer* cullParams = nullptr; // GPUMeshletCullParams of the frame (copy, self-check)
-        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity] with Options::checks, written on self-check frames
+        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity] with --debug-meshlets, written on self-check frames
     };
     [[nodiscard]] const FrameSet& frame(u32 slot) const { return frames_[slot]; }
     [[nodiscard]] GPUMeshletCounters counters(u32 slot) const;
@@ -157,12 +131,11 @@ public:
     /// False: no frame can overflow the lists, so the passes that draw the indexed fallback are not declared.
     [[nodiscard]] bool overflowPossible() const { return overflowPossible_; }
     [[nodiscard]] const HiZBuilder *hiz() const { return hiz_; }
-    [[nodiscard]] bool twoPhase() const { return options_.cull == MeshletCull::TwoPhase; }
+    [[nodiscard]] bool twoPhase() const;
     [[nodiscard]] rg::BufferRef frameListsRef() const { return graphFrame_; }
     [[nodiscard]] MTL::Buffer *meshletBuffer() const { return meshlets_; }
     [[nodiscard]] MTL::Buffer *meshletVertexBuffer() const { return meshletVertices_; }
     [[nodiscard]] MTL::Buffer *meshletTriangleBuffer() const { return meshletTriangles_; }
-    [[nodiscard]] const Options& options() const { return options_; }
     [[nodiscard]] u32 meshletCount() const { return meshletCount_; }
     [[nodiscard]] bool ready() const;
     [[nodiscard]] bool usingFallbackPipeline() const { return usingFallback_; }
@@ -175,7 +148,6 @@ public:
     [[nodiscard]] const CheckReadback& checkReadback() const { return check_; }
     [[nodiscard]] u32 depthWidth() const { return width_; }
     [[nodiscard]] u32 depthHeight() const { return height_; }
-    [[nodiscard]] const MTL::Buffer* meshletBoundsBuffer() const { return bounds_; }
 
     // --- F16 ticket 08: the transparent candidate list (shaders/meshlet_transparent.metal) ----------------------------
     /// The buffers of one frame slot's transparent list, allocated by requestTransparentKernels (Scene category).
@@ -230,8 +202,6 @@ public:
     [[nodiscard]] u64 transparentListVersion() const { return transparentListVersion_; }
     /// Allocation episodes of the lists (structure changes: the lane counts them outside measured frames).
     [[nodiscard]] u64 transparentAllocations() const { return transparentAllocations_; }
-    /// Frames on which the list was wanted but the kernels were not final (blended instances stayed in the opaque list).
-    [[nodiscard]] u64 transparentDeferredFrames() const { return transparentDeferredFrames_; }
 
     // --- F16 ticket 09b (part B): the transparent draw (TransparencyPasses encodes it) -----------------------------------
     /// This frame's transparent list, range and arguments were written by the transparent kernels: the list runs
@@ -275,8 +245,6 @@ public:
     /// F16 closure (OIT5, review R1): the commands this frame's transparent_order_write writes and the indexed draw executes
     /// (transparentOrderFrameCommands; 0 on a frame without the list).
     [[nodiscard]] u32 transparentOrderCommands() const { return tOrderCommands_; }
-    /// F16 closure (OIT5, review R1): commands of the allocated order ICBs (0 when none is).
-    [[nodiscard]] u32 transparentOrderIcbCapacity() const { return tOrderIcbCap_; }
     /// F16 closure (OIT5, review R1; second review: guard = detection, bound proven): completed frames whose ordered pairs exceeded the
     /// order ICB's commands (GPUTransparentCounters::orderShortfall; transparency.order_shortfall_frames; no command drew on them, a WARN
     /// on the first of each episode).  0 outside the ocount control: the bound is proven >= the pairs.
@@ -318,8 +286,8 @@ public:
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
     void updateMaskedMaterials(const SceneStore& store);
-    /// The control this frame applies: Options::corrupt on a self-check frame.
-    [[nodiscard]] MeshletCorruption frameCorruption() const { return frame_.selfCheck ? options_.corrupt : MeshletCorruption::None; }
+    /// The control this frame applies: --debug-meshlets-corrupt on a self-check frame.
+    [[nodiscard]] MeshletCorruption frameCorruption() const;
     void releaseFrames();
     void releaseGeometry();
     MTL::Buffer* privateBuffer(const void* data, size_t size, const char* label);
@@ -332,7 +300,11 @@ private:
     MetalContext&  context_;
     PipelineCache& pipelines_;
     const SceneRenderer& scene_;
-    Options        options_;
+    const LaunchOptions& options_;
+    const HiZBuilder::Backend hizBackend_;
+    const MeshletDebugView debugView_;
+    const bool lightingReceivers_;
+    [[nodiscard]] pipe::PipelineDesc meshDesc(const pipe::PipelineDesc& forward, const char* label) const;
     std::array<std::unique_ptr<HiZBuilder>, 4> hizViews_{};
     HiZBuilder *hiz_ = nullptr;
 
@@ -410,7 +382,7 @@ private:
     TransparentKernelSets tKnown_; // F16 ticket 22c: the six kernels of every list-bits value this run requested (transparentKernelsReadyFor)
     u64 tCapacity_ = 0;
     u32 tSlotCap_ = 0;
-    u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;
+    u64 transparentListVersion_ = 0, transparentAllocations_ = 0;
     bool lastTransparentList_ = false, deferredWarned_ = false, tcountWarned_ = false;
     // F16 ticket 11: the order kernels, the slots whose recorded frame ran the transparent kernels (counters to read) and the
     // count of frames over the sort limit.

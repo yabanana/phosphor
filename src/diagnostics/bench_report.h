@@ -6,6 +6,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace phosphor {
@@ -353,6 +354,14 @@ struct BenchReport {
 
 /// Nearest-rank statistics of `values` (empty input gives all zeros).
 TimingSummary summarize(std::vector<float> values);
+
+template<class Sample, class Value>
+TimingSummary summarize(const std::vector<Sample>& samples, Value Sample::*field) {
+    std::vector<float> values;
+    values.reserve(samples.size());
+    for (const auto& sample : samples) values.push_back(static_cast<float>(sample.*field));
+    return summarize(std::move(values));
+}
 
 /// Fill the timing fields of `report` from the recorded frames.
 void summarizeSamples(const std::vector<FrameRecord>& frames, BenchReport& report);

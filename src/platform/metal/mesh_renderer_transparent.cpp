@@ -1,6 +1,7 @@
 // F16 ticket 08: the transparent candidate list of the MeshRenderer -- the three kernels of shaders/meshlet_transparent.metal,
 // their argument table, the per-frame-slot lists and the encoding that replaces the base candidate kernels on a frame whose
 // list is enabled.  Everything here runs only for a scene that declares (or holds) a blended material.
+#include "options/launch_options.h"
 #include "platform/metal/mesh_renderer.h"
 
 #include "core/log.h"
@@ -260,7 +261,6 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
         assert(tCandTable_ && tFrames_[params.slot].candidates);
     }
     if (params.transparentList && !frame_.transparentList) {
-        ++transparentDeferredFrames_;
         // F16 R7 (review finding 3): the blended and routed instances stay in the opaque list, so they reach the visibility buffer and
         // its resolve with all their lobes while the lighting may see neutral ones (no lobe guide): pre-ready behaviour, counted as a
         // fallback use (PIPELINES fallbackDraws, measured frames included).
