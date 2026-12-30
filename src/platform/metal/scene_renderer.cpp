@@ -30,7 +30,7 @@ NS::String* str(const char* s) {
     return NS::String::string(s, NS::UTF8StringEncoding);
 }
 
-// Forward argument table slots; must match shaders/forward.metal and overlay.metal.
+// ForwardFrameInputs fills slots 7, 8, 11 and 12. The two lighting slots are draw-local.
 enum Binding : NS::UInteger {
     BindFrame = 0,
     BindVertices = 1,
@@ -651,6 +651,7 @@ void SceneRenderer::encodeOverlay(MTL4::RenderCommandEncoder* enc, pipe::Pipelin
     if (lighting) {
         // Each in-flight draw needs its own immutable table of graph texture handles.
         const auto& handles = lighting->textures;
+        static_assert(sizeof(MTL::ResourceID) == 8, "Metal resource-ID ABI");
         static_assert(sizeof(handles) == 4 * 8, "Forward lighting texture-table ABI");
         const auto slice = context_.frameUploads().allocate(sizeof(handles));
         std::memcpy(slice.cpu, handles.data(), sizeof(handles));

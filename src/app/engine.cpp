@@ -1622,16 +1622,8 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
-    if (visibility_) {
-        // F13 path: pixels without geometry show the declared environment
-        // (black without an atmosphere), the same radiance every miss sees.
-        const GiEnvironment declared=declaredEnvironment(atmosphere_.get(),options_);
-        visibility_->setBackground(reflections_&&reflections_->ready()?declared.skyRadiance:std::array<float,3>{0.02f,0.025f,0.035f});
-        // F15.1 (ticket 17): screen-space diffusion of volumetric subsurface: the diffuse term the resolve evaluates (analytic lights and the
-        // sun, plus the ambient where no external composite owns it) is diffused; DI/GI composite terms are not (declared).
-        const glm::mat4 projection = unjittered * glm::inverse(view);
-        visibility_->setSubsurface(camera_->getNear(), 1.0f / projection[0][0], 1.0f / projection[1][1]);
-    }
+    // Probe readiness can report a compilation failure before the manifest is written.
+    const bool useSkyBackground = reflections_ && reflections_->ready();
     if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_->instanceCount() > 0) {
         // F15.2 (ticket 21): the feature-class manifest of the scene the app runs (one scene entry, family "app"); the generator takes it
         // as one more `manifest` input of shaders/material_classes.def.
@@ -1642,11 +1634,18 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
             LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
     }
-    if (visibility_)
-        visibility_->prepareFrame(
-            frame.slot, renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, *store_,
-            {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()},
-            temporal, constants, lights_);
+    if (visibility_) {
+        VisibilityRenderer::Frame resolve{
+            .slot = frame.slot,
+            .width = renderWidth,
+            .height = renderHeight,
+            .backingWidth = renderBackingWidth_,
+            .backingHeight = renderBackingHeight_,
+            .nearPlane = camera_->getNear(),
+            .defaultTextures = {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()}};
+        if (useSkyBackground) resolve.background = declaredEnvironment(atmosphere_.get(), options_).skyRadiance;
+        visibility_->prepareFrame(resolve, *store_, temporal, constants, lights_);
+    }
     const bool rtCheckFrame = rt_ && isCheckFrame(presentedFrames_, options_.debugRt);
     if (rt_) {
         if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {
@@ -1747,7 +1746,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
         visibility_->prepareLighting(flags, shadows_->sunIndex(), environment.skyRadiance, environment.sunAngularRadius);
     }
-    bindForwardFrame(*renderer_, mesh_.get(), visibility_.get(), directLighting_.get());
+    ForwardFrameInputs::bind(*renderer_, mesh_.get(), visibility_.get(), directLighting_.get());
     const FrameObservation observation{.slot = frame.slot,
                                        .index = frame.index,
                                        .presented = presentedFrames_,

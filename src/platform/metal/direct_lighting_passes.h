@@ -9,8 +9,8 @@
 namespace phosphor {
 class DirectLightingPasses {
 public:
-    DirectLightingPasses(MetalContext&,PipelineCache&,SceneRenderer&,MeshRenderer&,VisibilityRenderer&,AccelerationStructures*,
-                         ShadowPasses&,const LaunchOptions&);
+    DirectLightingPasses(MetalContext&, PipelineCache&, const SceneRenderer&, const MeshRenderer&, VisibilityRenderer&,
+                         AccelerationStructures*, ShadowPasses&, const LaunchOptions&);
     ~DirectLightingPasses();
     void loadScene(const GpuScene&,const SceneStore&);
     void prepareFrame(const GpuScene&,const SceneStore&,std::span<const GPULight>,const ShadowPasses::Frame&);

@@ -16,6 +16,8 @@
 #include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/matrix.hpp>
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -47,7 +49,7 @@ static_assert(pipe::matclass::gen::kSssOutputConstantIndex == kSssConstant, "SSS
 constexpr std::array<const char *, 6> kNames = {
     "Linear HDR", "Signed normal + roughness", "Diffuse albedo", "Specular albedo", "Motion pixels", "Reactive mask"};
 } // namespace
-VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, SceneRenderer &s, MeshRenderer &m,
+VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, const SceneRenderer &s, const MeshRenderer &m,
                                        bool binning, bool checks, bool tileResolve, bool adaptive, bool lighting)
     : context_(c), pipelines_(p), scene_(s), mesh_(m), binning_(binning && !tileResolve && !adaptive),
       tileResolve_(tileResolve), adaptive_(adaptive), checks_(checks), lighting_(lighting) {
@@ -101,9 +103,9 @@ VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, SceneR
 }
 pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow, bool decals) {
     // Bin pipelines are keyed by what they compile, not by the scene: the class table of the generator names them.
-    // sssOutput() is 0..2 (bits 17-18); texture transform 19 (moved at integration); dropLobes_ (a feature mask) from bit 20; vertex colour 60;
+    // subsurfaceKey() is 0..2 (bits 17-18); texture transform 19 (moved at integration); dropLobes_ (a feature mask) from bit 20; vertex colour 60;
     // F16 ticket 38b2: DECALS 61.
-    const u64 key = u64(mask) | (u64(overflow) << 16) | (u64(sssOutput()) << 17) | (u64(textureTransform_) << 19) | (u64(dropLobes_) << 20) | (u64(vertexColor_) << 60) |
+    const u64 key = u64(mask) | (u64(overflow) << 16) | (u64(subsurfaceKey()) << 17) | (u64(textureTransform_) << 19) | (u64(dropLobes_) << 20) | (u64(vertexColor_) << 60) |
                     (u64(decals) << 61);
     auto it = binHandles_.find(key);
     if (it == binHandles_.end()) {
@@ -111,7 +113,7 @@ pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow, bo
             auto d = compute(kernel);
             const u32 compiled = overflow ? MATERIAL_FEATURES_ALL : (mask & ~dropLobes_); // dropLobes_: negative control
             if (compiled != 0u) d.constant(pipe::matclass::gen::kMaterialFeaturesConstantIndex, pipe::ConstantType::UInt, compiled);
-            if (subsurface_) d.constant(kSssConstant, pipe::ConstantType::UInt, sssOutput());
+            if (subsurface_) d.constant(kSssConstant, pipe::ConstantType::UInt, subsurfaceKey());
             if (textureTransform_) d = pipe::forward::withTextureTransform(d); // F15.1 (ticket 22)
             if (vertexColor_) d = pipe::forward::withVertexColor(d);           // F15 closure (COLOR_0)
             d.constant(pipe::matclass::gen::kResolveBinConstantIndex, pipe::ConstantType::UInt,
@@ -139,7 +141,7 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
     facts.binning = binning_;
     facts.forceAllLobes = forceAllLobes_;
     facts.volumetricSubsurface = store.volumetricSubsurface();
-    facts.subsurfaceAllowed = subsurfaceAllowed_;
+    facts.subsurfaceAllowed = hasPreparedFrame();
     facts.walkPossible = walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE;
     const DecalTwinRequests twins = decalResolveTwins(facts);
     bool allFinal = true;
@@ -189,16 +191,16 @@ VisibilityRenderer::~VisibilityRenderer() {
         if (table)
             table->release();
 }
-void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight,
-                                      const SceneStore &store, std::array<u32, 3> defaultTextures,
-                                      const GPUTemporalParams &temporal, const FrameConstants &constants,
-                                      std::span<const GPULight> lights) {
+void VisibilityRenderer::prepareFrame(const Frame& frame, const SceneStore& store, const GPUTemporalParams& temporal,
+                                      const FrameConstants& constants, std::span<const GPULight> lights) {
+    const u32 width = frame.width, height = frame.height;
+    const u32 outputWidth = frame.backingWidth, outputHeight = frame.backingHeight;
     temporal_ = temporal;
     constants_ = constants;
-    defaultTextures_ = defaultTextures;
+    defaultTextures_ = frame.defaultTextures;
     if (checks_)
         checkMaterials_.assign(store.materials().begin(), store.materials().end());
-    slot_ = slot;
+    slot_ = frame.slot;
     view_ = temporal.viewIndex;
     if (view_ >= previousInstances_.size())
         throw std::invalid_argument("Temporal view index outside registry");
@@ -223,11 +225,9 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
     if (!previousInstances_[view_])
         previousInstances_[view_] = context_.memory().newBuffer(
             poseCapacity_, MTL::ResourceStorageModePrivate, MemoryCategory::Other, "Previous instance poses per view");
-    const auto temporalUpload = context_.frameUploads().allocate(sizeof(temporal));
     GPUTemporalParams uploaded = temporal;
-    uploaded.materialExtensions = scene_.materialExtensionsAddress(); // F15.4 / F15.1 ticket 22: alpha tests read stacks and transforms
-    std::memcpy(temporalUpload.cpu, &uploaded, sizeof(uploaded));
-    temporalAddress_ = temporalUpload.gpu;
+    uploaded.materialExtensions = constants.materialExtensions;
+    temporalAddress_ = lighting::upload(context_, uploaded);
     // F15.1: with material features every shading pipeline is the one specialised by the scene's
     // feature union (the all-lobes reference while it compiles); union 0 keeps today's handles.
     // Ticket 17: a scene with volumetric subsurface also sets SSS_OUTPUT (constant 23) on the compute resolve and the overflow fallback
@@ -250,7 +250,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
             throw std::logic_error("Decals applied on a tile or adaptive resolve (the decal module does not exist there)");
         // F15.2: a scene with features bins per feature class (the legacy normal/emission classes only serve scenes without).
         const bool featureBinsWanted = binning_ && !forceAllLobes_ && mask != 0u;
-        subsurface_ = subsurfaceAllowed_ && !tileResolve_ && mask != 0u && store.volumetricSubsurface();
+        subsurface_ = !tileResolve_ && mask != 0u && store.volumetricSubsurface();
         // Ticket 17/18: the optional RT walk replaces the diffusion when the acceleration structures exist and its kernel is resident.
         // F15.1 (ticket 14, round 3): a scene with transmissive materials is served by the glass walk (full payload, shadow rays through glass). F16 ticket 18a: also for blended casters.
         if (walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE) {
@@ -262,9 +262,9 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         }
         walk_ = subsurface_ && walkWanted_ && walkRt_ && walkRt_->active() && sssWalk_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(sssWalk_) &&
                 (!accumulate_ || pipelines_.isFinal(sssAccumulate_));
-        const u32 so = union_owners::visibilitySssOffset(sssOutput());
+        const u32 so = union_owners::visibilitySssOffset(subsurfaceKey());
         const auto sssConstant = [&](pipe::PipelineDesc d) {
-            if (subsurface_) d.constant(kSssConstant, pipe::ConstantType::UInt, sssOutput());
+            if (subsurface_) d.constant(kSssConstant, pipe::ConstantType::UInt, subsurfaceKey());
             return d;
         };
         const char *kernel = lighting_ ? "visibility_lit_resolve" : "visibility_resolve";
@@ -309,9 +309,9 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
         const u32 fallbackShade = masks.fallbackShade;
         servedFallback_ = features_.serve(pipelines_, union_owners::kVisibilityFallbackSlot + so, subsurface_ ? fallbackSss_ : fallback_,
-                                          fallbackShade, [&] { return fallbackDesc(sssOutput()); });
+                                          fallbackShade, [&] { return fallbackDesc(subsurfaceKey()); });
         if (decalsApplied_ && !decalOverflowNoMarker_ &&
-            servedFallback_ != features_.request(pipelines_, union_owners::kVisibilityFallbackSlot + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
+            servedFallback_ != features_.request(pipelines_, union_owners::kVisibilityFallbackSlot + so, decalShade, [&] { return fallbackDesc(subsurfaceKey()); }))
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
     }
     featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u; // F16 R7: the resolve's full union (mask above)
@@ -342,7 +342,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                (height + 15) / 16,
                static_cast<u32>(mesh_.capacity()),
                static_cast<u32>(store.materials().size()),
-               defaultTextures[1],
+               frame.defaultTextures[1],
                constants.debugMode,
                constants.exposure,
                temporal.mipBias,
@@ -352,7 +352,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                outputHeight,
                adaptive_ ? (shadingHistoryValid_[view_] ? 3u : 1u) : 0u,
                featureBins_ && useBinning_ ? classTable_.count : 0u,
-               {background_[0], background_[1], background_[2]},
+               {frame.background[0], frame.background[1], frame.background[2]},
                0,
                {}};
     if (featureBins_ && useBinning_)
@@ -389,50 +389,73 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                                              "Visibility check poses");
         }
     }
-    const auto upload = context_.frameUploads().allocate(sizeof(params_));
-    std::memcpy(upload.cpu, &params_, sizeof(params_));
-    paramsAddress_ = upload.gpu;
-    if (subsurface_) {
-        const GPUSubsurfaceParams sp{width, height, outputWidth, outputHeight, sssNear_, sssTanX_, sssTanY_, 0};
-        const auto su = context_.frameUploads().allocate(sizeof(sp));
-        std::memcpy(su.cpu, &sp, sizeof(sp));
-        sssParamsAddress_ = su.gpu;
+    paramsAddress_ = lighting::upload(context_, params_);
+    prepareSubsurface(frame, store, lights);
+}
+
+void VisibilityRenderer::prepareSubsurface(const Frame& frame, const SceneStore& store, std::span<const GPULight> lights) {
+    if (!subsurface_) {
+        histories_.drop(view_);
+        return;
     }
+
+    // The raster projection contains jitter. Diffusion and the walk use the unjittered camera.
+    const auto projection = glm::make_mat4(temporal_.currentViewProjection) * glm::inverse(glm::make_mat4(constants_.view));
+    const GPUSubsurfaceParams sp{frame.width, frame.height, frame.backingWidth, frame.backingHeight, frame.nearPlane,
+                                 1.0f / projection[0][0], 1.0f / projection[1][1], 0};
+    sssParamsAddress_ = lighting::upload(context_, sp);
     if (!(walk_ && accumulate_)) histories_.drop(view_);
-    if (walk_) {
-        GPUSubsurfaceWalkParams wp{};
-        wp.width = width; wp.height = height; wp.outputWidth = outputWidth; wp.outputHeight = outputHeight;
-        wp.tanHalfFovX = sssTanX_; wp.tanHalfFovY = sssTanY_;
-        wp.slotCount = store.slotCapacity(); wp.meshCount = static_cast<u32>(walkRt_->meshes().size());
-        wp.samples = walkSamples_; wp.maxSteps = walkSteps_; wp.frameIndex = constants.frameIndex ^ (walkSeed_ * 2654435761u); wp.flags = walkFlags_;
-        wp.lightCount = constants.lightCount; wp.materialCount = static_cast<u32>(store.materials().size());
-        walkParamsAddress_ = lighting::upload(context_, wp);
-        const auto table = context_.frameUploads().allocate(sizeof(kSubsurfaceTableData));
-        std::memcpy(table.cpu, kSubsurfaceTableData, sizeof(kSubsurfaceTableData));
-        walkTableAddress_ = table.gpu;
-        if (accumulate_) {
-            // the view's history: two RGBA32F textures per signal (term, gain), ping-pong; it restarts when a light changes
-            history_ = histories_.begin(view_, outputWidth, outputHeight, subsurfaceLightsSignature(lights), temporal.historyValid);
-            if (history_.allocate)
-                for (u32 i : {history_.previous, history_.current})
-                    for (auto **t : {&histTerm_[i], &histGain_[i]}) {
-                        context_.memory().release(*t, MemoryCategory::Other);
-                        auto *d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, outputWidth, outputHeight, false);
-                        d->setStorageMode(MTL::StorageModePrivate);
-                        d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
-                        *t = context_.memory().newTexture(d, MemoryCategory::Other, "Subsurface walk accumulation history");
-                        if (!*t) throw std::runtime_error("Subsurface accumulation history allocation failed");
-                    }
-            GPUSubsurfaceAccumParams ap{};
-            ap.width = width; ap.height = height; ap.outputWidth = outputWidth; ap.outputHeight = outputHeight;
-            ap.flags = (history_.reset ? SSS_ACCUM_RESET : 0u) | (accumNoReject_ ? SSS_ACCUM_NO_REJECT : 0u);
-            ap.window = accumWindow_; ap.maxCount = accumMaxCount_;
-            // depth tolerance (prefilter neighbours and history), relative to the VIEW depth, 10 %: a strafing camera changes the view depth of a surface point by more than 2 % per frame and 2 % rejected the history (clip: product 0.197 / 0.734; 10 %: 0.070 / 0.190); the normal test (0.9) still separates surfaces
-            ap.nearPlane = sssNear_; ap.depthTolerance = 0.10f; ap.normalCosine = 0.9f;
-            accumParamsAddress_ = lighting::upload(context_, ap);
+    if (!walk_) return;
+
+    GPUSubsurfaceWalkParams wp{};
+    wp.width = frame.width;
+    wp.height = frame.height;
+    wp.outputWidth = frame.backingWidth;
+    wp.outputHeight = frame.backingHeight;
+    wp.tanHalfFovX = sp.tanHalfFovX;
+    wp.tanHalfFovY = sp.tanHalfFovY;
+    wp.slotCount = store.slotCapacity();
+    wp.meshCount = static_cast<u32>(walkRt_->meshes().size());
+    wp.samples = walkSamples_;
+    wp.maxSteps = walkSteps_;
+    wp.frameIndex = constants_.frameIndex ^ (walkSeed_ * 2654435761u);
+    wp.flags = walkFlags_;
+    wp.lightCount = constants_.lightCount;
+    wp.materialCount = static_cast<u32>(store.materials().size());
+    walkParamsAddress_ = lighting::upload(context_, wp);
+    walkTableAddress_ = lighting::upload(context_, kSubsurfaceTableData);
+    if (!accumulate_) return;
+
+    history_ = histories_.begin(view_, frame.backingWidth, frame.backingHeight, subsurfaceLightsSignature(lights),
+                                temporal_.historyValid);
+    if (history_.allocate) {
+        for (u32 i : {history_.previous, history_.current}) {
+            for (auto** t : {&histTerm_[i], &histGain_[i]}) {
+                context_.memory().release(*t, MemoryCategory::Other);
+                auto* d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, frame.backingWidth,
+                                                                     frame.backingHeight, false);
+                d->setStorageMode(MTL::StorageModePrivate);
+                d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
+                *t = context_.memory().newTexture(d, MemoryCategory::Other, "Subsurface walk accumulation history");
+                if (!*t) throw std::runtime_error("Subsurface accumulation history allocation failed");
+            }
         }
     }
+    GPUSubsurfaceAccumParams ap{};
+    ap.width = frame.width;
+    ap.height = frame.height;
+    ap.outputWidth = frame.backingWidth;
+    ap.outputHeight = frame.backingHeight;
+    ap.flags = (history_.reset ? SSS_ACCUM_RESET : 0u) | (accumNoReject_ ? SSS_ACCUM_NO_REJECT : 0u);
+    ap.window = accumWindow_;
+    ap.maxCount = accumMaxCount_;
+    // Relative to view depth. Strafing can change a surface point's depth by more than 2% in one frame.
+    ap.nearPlane = frame.nearPlane;
+    ap.depthTolerance = 0.10f;
+    ap.normalCosine = 0.9f;
+    accumParamsAddress_ = lighting::upload(context_, ap);
 }
+
 void VisibilityRenderer::setSubsurfaceWalk(AccelerationStructures *rt, u32 samples, u32 maxSteps, u32 flags) {
     walkRt_ = rt;
     walkWanted_ = rt != nullptr;
@@ -927,7 +950,7 @@ bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target
     // F16.46 (WP UNION): the masks prepareFrame derives, from `target` instead of the applied union (renderer/union_owner_readiness.h,
     // review round 1 (T3): the portable body; the inputs from the options and state, the descriptors from this renderer).
     union_owners::VisibilityUnionInputs in{maskRules()};
-    in.subsurfaceAllowed     = subsurfaceAllowed_;
+    in.subsurfaceAllowed     = hasPreparedFrame();
     in.tileResolve           = tileResolve_;
     in.walkWanted            = walkWanted_;
     in.walkRt                = walkRt_ != nullptr;

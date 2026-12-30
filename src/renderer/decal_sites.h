@@ -23,7 +23,7 @@ struct DecalResolveFacts {
     bool binning = false;              // VisibilityRenderer's binning_ (never with tile / adaptive)
     bool forceAllLobes = false;        // --resolve-features all
     bool volumetricSubsurface = false; // SceneStore::volumetricSubsurface()
-    bool subsurfaceAllowed = false;    // false until the first frame (VisibilityRenderer::setSubsurface)
+    bool subsurfaceAllowed = false;    // false until the first frame (VisibilityRenderer::prepareFrame)
     bool walkPossible = false;         // setSubsurfaceWalk received acceleration structures
 };
 
@@ -43,7 +43,7 @@ struct DecalTwinRequests {
 };
 
 /// Every DECALS twin of the resolve the frame can be served by (a superset of what prepareFrame picks): the generic dispatch at every slot
-/// offset the frame can take (0 without volumetric subsurface or before setSubsurface allowed it, 50 with it, 100 with it and a walk) and,
+/// offset the frame can take (0 without volumetric subsurface or before the first visibility frame, 50 with it, 100 with it and a walk) and,
 /// when the legacy classes resolve the frame (binning, featureless or --resolve-features all), the four class pipelines per offset.  The
 /// feature bins are not listed (binPipeline requests them directly).
 [[nodiscard]] DecalTwinRequests decalResolveTwins(const DecalResolveFacts& facts);

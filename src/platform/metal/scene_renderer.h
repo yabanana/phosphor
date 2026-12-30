@@ -21,7 +21,7 @@ namespace phosphor {
 class GpuScene;
 class PipelineCache;
 class SceneStore;
-struct ForwardFrameInputs;
+class ForwardFrameInputs;
 
 // ---------------------------------------------------------------------------
 // SceneRenderer -- the scene's GPU work on Metal 4.
@@ -113,12 +113,11 @@ public:
     /// Forward draws, chunk `chunk` of `chunks` (F2.5): off splits the bucket
     /// list, on splits each class range.
     void encode(MTL4::RenderCommandEncoder* encoder, u32 chunk = 0, u32 chunks = 1) const;
-    /// F4.7: the same draws (same bindings, viewport, cull state, ICB) with
-    /// another pipeline.  With `depthTest` the reverse-Z depth state is used.
     struct OverlayLighting {
         MTL::GPUAddress params;
         std::array<MTL::ResourceID, 4> textures; // sun, direct, front GI, back GI
     };
+    /// Reuse the scene draws with another pipeline. A lit overlay owns its lighting for this draw only.
     void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest,
                        MTL::DepthStencilState* depthOverride = nullptr,
                        const std::optional<OverlayLighting>& lighting = std::nullopt) const;
@@ -153,8 +152,7 @@ public:
     u32 encodeFallbackClass(MTL4::RenderCommandEncoder* encoder, u32 cullClass) const;
     [[nodiscard]] MTL::GPUAddress frameConstantsAddress() const { return frameConstants_; }
     [[nodiscard]] MTL::GPUAddress lightsAddress() const { return lightsAddress_; }
-    /// F16 ticket 14a: the FrameConstants record uploaded at frameConstantsAddress() this frame (the engine's constants with
-    /// materialExtensions and vertexColors set): the source of the transparent fragments' copy.
+    /// The uploaded constants include the vertex-colour stream used by the transparent draw.
     [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
     /// F15.1: the material extension buffer (FrameConstants::materialExtensions); 0 without extended materials.

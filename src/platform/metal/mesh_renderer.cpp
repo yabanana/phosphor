@@ -94,7 +94,7 @@ pipe::PipelineDesc MeshRenderer::visibilityRasterDesc(u32 pass, bool textureTran
     return d;
 }
 
-MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options)
+MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene, const Options& options)
     : context_(context), pipelines_(pipelines), scene_(scene), options_(options) {
     gObjectStage  = options_.objectStage;
     gTriangleCull = options_.triangleCull;

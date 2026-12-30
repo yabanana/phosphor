@@ -392,9 +392,10 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "lobeFeatureUnion(") == 1u);
     CHECK(countOf(direct, "constu32kernelUnion=s.featureUnion();") == 1u);
     CHECK(countOf(direct, "kernelUnion,[&]") == 3u);
-    // The slot comes from the current frame. The binding tests exercise both receiver addresses.
-    CHECK(countOf(direct, "auto*guide=impl_->slots[impl_->frame.slot].lobeGuide;") == 1u);
-    CHECK(countOf(direct, "return{guide?guide->gpuAddress():params,params};") == 1u);
+    // Keep the Metal producer and host hand-off covered. Portable tests exercise the slot values and missing partners.
+    CHECK(countOf(direct, "ForwardFrameInputs::Guide::forReceiver(impl_->slots[impl_->frame.slot].lobeGuide,impl_->paramsAddress)") == 1u);
+    const auto engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    CHECK(countOf(engine, "ForwardFrameInputs::bind(*renderer_,mesh_.get(),visibility_.get(),directLighting_.get());") == 1u);
     // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
     // resolve on featureless pixels), and so does the subsurface glass walk.
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);

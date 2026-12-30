@@ -22,7 +22,7 @@ class GpuScene;
 class PipelineCache;
 class SceneRenderer;
 class SceneStore;
-struct ForwardFrameInputs;
+class ForwardFrameInputs;
 
 // ---------------------------------------------------------------------------
 // MeshRenderer -- the F6 mesh path (--geometry-path mesh): object + mesh
@@ -99,7 +99,7 @@ public:
         bool selfCheck = false;
     };
 
-    MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options);
+    MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene, const Options& options);
     ~MeshRenderer();
     MeshRenderer(const MeshRenderer&) = delete;
     MeshRenderer& operator=(const MeshRenderer&) = delete;
@@ -331,7 +331,7 @@ private:
 
     MetalContext&  context_;
     PipelineCache& pipelines_;
-    SceneRenderer& scene_;
+    const SceneRenderer& scene_;
     Options        options_;
     std::array<std::unique_ptr<HiZBuilder>, 4> hizViews_{};
     HiZBuilder *hiz_ = nullptr;

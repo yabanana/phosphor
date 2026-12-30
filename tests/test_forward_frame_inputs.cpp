@@ -43,8 +43,8 @@ struct Frame {
     Lighting lighting;
 
     void bind(bool withMesh, bool withVisibility, bool withLighting) {
-        bindForwardFrame(scene, withMesh ? &mesh : nullptr, withVisibility ? &visibility : nullptr,
-                         withLighting ? &lighting : nullptr);
+        ForwardFrameInputs::bind(scene, withMesh ? &mesh : nullptr, withVisibility ? &visibility : nullptr,
+                                 withLighting ? &lighting : nullptr);
     }
 };
 
@@ -110,7 +110,14 @@ TEST_CASE("forward frame: a transparent dispatch, a new view and a guide change 
     frame.scene.draw.setAddress(101, 8); // The second, transparent ICB always uses the open word.
     frame.mesh.gate = 202;
     frame.visibility = {203, 204};
-    frame.lighting.guide = {206, 206};
+    struct Buffer {
+        u64 gpuAddress() const { return 205; }
+    };
+    const Buffer guide;
+    const auto allocated = ForwardFrameInputs::Guide::forReceiver(&guide, 206);
+    CHECK(allocated.address == 205);
+    CHECK(allocated.params == 206);
+    frame.lighting.guide = ForwardFrameInputs::Guide::forReceiver(static_cast<const Buffer*>(nullptr), 206);
     frame.bind(true, true, true);
     CHECK(frame.scene.draw.slots[8] == 202);
     CHECK(frame.scene.forward.slots[7] == 203);

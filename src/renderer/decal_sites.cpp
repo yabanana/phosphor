@@ -31,7 +31,7 @@ DecalTwinRequests decalResolveTwins(const DecalResolveFacts& facts) {
     // The legacy classes resolve the frame when binning is on and no feature bin does (featureless, or all lobes forced).
     const bool classes = facts.binning && (facts.featureUnion == 0u || facts.forceAllLobes);
     // The SSS_OUTPUT forms the frame can take (a superset of what prepareFrame picks that frame: the walk may turn on inside it, and
-    // setSubsurface runs after the lane).
+    // visibility preparation runs after the lane).
     std::array<u32, 3> forms{};
     u32 formCount = 0;
     if (!subsurface || !facts.subsurfaceAllowed) forms[formCount++] = 0u;

@@ -265,7 +265,7 @@ TEST_CASE("F16 38b2: decalResolveTwins truth table") {
     // (vii) with a walk: the diffusion and the walk offsets.
     expectTwins(decalResolveTwins(factsOf(union130, 0, false, false, false, true, true, true)),
                 {{160, union130 | kDecals, -1, 1}, {210, union130 | kDecals, -1, 2}});
-    // (viii) not allowed yet (before the first setSubsurface): the plain offset too.
+    // (viii) not allowed yet (before the first visibility frame): the plain offset too.
     expectTwins(decalResolveTwins(factsOf(union130, 0, false, false, false, true, false, true)),
                 {{110, union130 | kDecals, -1, 0}, {160, union130 | kDecals, -1, 1}, {210, union130 | kDecals, -1, 2}});
     // (ix) volumetric subsurface without lobes is not a subsurface frame.

@@ -745,10 +745,9 @@ TEST_CASE("F16 13b P4 b: Draw build dispatches the kernel a second time into the
     const std::string code = codeOf("src/platform/metal/scene_renderer.cpp");
     REQUIRE(code.find(BUILD_HEAD) != std::string::npos);
     CHECK(drawBuildOk(code));
-    // Canaries: the second table bind removed; the gate bound to the meshlet gate (the ticket's S7 negative control); the opaque
-    // container bound for the second dispatch.
+    // Removing the second gate assignment would inherit the opaque meshlet gate instead of the open word.
     CHECK_FALSE(drawBuildOk(damage(code, std::string(GATE_STMT) + "enc->setArgumentTable(t);", GATE_STMT)));
-    CHECK_FALSE(drawBuildOk(damage(code, GATE_STMT, "t->setAddress(drawGate_,SB_DRAW_GATE);")));
+    CHECK_FALSE(drawBuildOk(damage(code, GATE_STMT, "")));
     CHECK_FALSE(drawBuildOk(damage(code, T_ICB_STMT, "t->setAddress(fs.container->gpuAddress(),SB_DRAW_ICB);")));
 }
 

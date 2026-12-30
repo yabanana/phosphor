@@ -32,12 +32,19 @@ class PassContext;
 // indexed overflow fallback. Resources and dependencies belong to the graph.
 class VisibilityRenderer {
   public:
-    VisibilityRenderer(MetalContext &context, PipelineCache &pipelines, SceneRenderer &scene, MeshRenderer &mesh,
+    VisibilityRenderer(MetalContext &context, PipelineCache &pipelines, const SceneRenderer &scene, const MeshRenderer &mesh,
                        bool binning, bool checks = false, bool tileResolve = false, bool adaptive = false, bool lighting = false);
     ~VisibilityRenderer();
-    void prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight, const SceneStore &store,
-                      std::array<u32, 3> defaultTextures, const GPUTemporalParams &temporal,
-                      const FrameConstants &constants, std::span<const GPULight> lights);
+    struct Frame {
+        u32 slot;
+        u32 width, height;
+        u32 backingWidth, backingHeight;
+        float nearPlane;
+        std::array<u32, 3> defaultTextures; // white, normal, metallic-roughness
+        std::array<float, 3> background{0.02f, 0.025f, 0.035f};
+    };
+    void prepareFrame(const Frame& frame, const SceneStore& store, const GPUTemporalParams& temporal,
+                      const FrameConstants& constants, std::span<const GPULight> lights);
     rg::TextureRef addResolve(rg::RenderGraph &graph, rg::TextureRef visibility, rg::TextureRef depth);
     // exposureInput names the SAME graph version used by Post histogram.
     // Raw resolve/guide checks keep their independent original attachments.
@@ -71,13 +78,6 @@ class VisibilityRenderer {
     /// F16 ticket 14a: the lighting record of the last prepareLighting (value-initialised before the first): the words the
     /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
     [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
-    void setBackground(std::array<float, 3> radiance) { background_ = radiance; }
-    /// Before every prepareFrame: the unjittered reverse-Z infinite projection of the camera (tan of the half field of view per axis).
-    /// The screen-space diffusion of volumetric subsurface is active when the scene has a volumetric material and the compute resolve
-    /// runs (not the on-tile experiment).
-    void setSubsurface(float nearPlane, float tanHalfFovX, float tanHalfFovY) {
-        subsurfaceAllowed_ = true; sssNear_ = nearPlane; sssTanX_ = tanHalfFovX; sssTanY_ = tanHalfFovY;
-    }
     [[nodiscard]] bool subsurfaceActive() const { return subsurface_; }
     /// F15.1 (ticket 17/18): the OPTIONAL RT tier of the volumetric subsurface (--subsurface-mode rt-walk).  `rt` = the acceleration structures
     /// (null = the tier is not available: the screen-space diffusion serves, the reason is the caller's to log); `samples` walks per pixel and frame,
@@ -118,7 +118,10 @@ class VisibilityRenderer {
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
-    [[nodiscard]] MTL::GPUAddress previousPoseAddress() const { return previousInstances_[view_] ? previousInstances_[view_]->gpuAddress() : 0; }
+    [[nodiscard]] MTL::GPUAddress previousPoseAddress() const {
+        const auto* poses = previousInstances_[view_];
+        return poses ? poses->gpuAddress() : 0;
+    }
     rg::TextureRef addPresent(rg::RenderGraph &graph, rg::TextureRef drawable);
     // Post-lighting selection must never retarget the already-declared resolve
     // writes. Encode callbacks bind outputs_ after the whole graph is built.
@@ -140,13 +143,14 @@ class VisibilityRenderer {
     void prewarmOverflowFallback(const SceneStore &store);
 
   private:
+    void prepareSubsurface(const Frame& frame, const SceneStore& store, std::span<const GPULight> lights);
     [[nodiscard]] union_owners::VisibilityMaskRules maskRules() const;
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);
     [[nodiscard]] pipe::PipelineDesc fallbackDesc(u32 sss = 0) const;
     MetalContext &context_;
     PipelineCache &pipelines_;
-    SceneRenderer &scene_;
-    MeshRenderer &mesh_;
+    const SceneRenderer &scene_;
+    const MeshRenderer &mesh_;
     // F15.1: the pipelines the frame encodes with (the scene's feature union applied by prepareFrame).
     FeaturePipelines features_;
     bool vertexColor_ = false;      // F15 closure (COLOR_0): the scene has a vertex colour stream (resolve kernels read it)
@@ -194,7 +198,6 @@ class VisibilityRenderer {
     u64 readPoseCapacity_ = 0;
     bool useBinning_ = false;
     u64 binnedFrames_ = 0, genericFrames_ = 0;
-    std::array<float, 3> background_{0.02f, 0.025f, 0.035f}; // legacy clear colour
     GPUVisibilityParams params_{};
     u32 slot_ = 0;
     u32 view_ = 0;
@@ -212,9 +215,9 @@ class VisibilityRenderer {
     // Separate tables: mutation after encoding must not change earlier work.
     std::array<MTL4::ArgumentTable *, 8> tables_{}; // 7: the walk accumulation pass
     // F15.1 (ticket 17): diffuse-irradiance target, clear and diffusion passes (tables_ 5 and 6).
-    bool subsurfaceAllowed_ = false; // set by the first frame: a load before it also requests the pipelines without subsurface
+    // Before the first positive render extent, prewarming must include the plain variant too.
+    [[nodiscard]] bool hasPreparedFrame() const { return params_.width != 0; }
     bool subsurface_ = false;
-    float sssNear_ = 0.1f, sssTanX_ = 1.0f, sssTanY_ = 1.0f;
     pipe::PipelineHandle sssClear_, sssDiffuse_, fallbackSss_;
     rg::TextureRef sss_, sssResult_, sssGain_;
     // Ticket 17/18 (RT tier): the walk's raw outputs and the accumulation history (ping-pong: previous / current imports bound each frame).
@@ -236,7 +239,6 @@ class VisibilityRenderer {
     bool walkWanted_ = false, walk_ = false;
     u32 walkSamples_ = 4, walkSteps_ = 512, walkFlags_ = 0;
     MTL::GPUAddress walkParamsAddress_ = 0, walkTableAddress_ = 0;
-    [[nodiscard]] u32 sssOutput() const { return subsurface_ ? (walk_ ? 2u : 1u) : 0u; }
     MTL::GPUAddress sssParamsAddress_ = 0;
     pipe::PipelineHandle clear_, classify_, generic_, present_, fallback_, tile_;
     pipe::PipelineHandle adaptivePipeline_, saveHistory_;
