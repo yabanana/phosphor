@@ -2037,24 +2037,39 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (!sameBytes(motions_[s], mm)) return fmt("entity %u (slot %u): motion record differs", e, s);
     }
 
-    // Materials: no stale per-entity records, emissive count.
-    u32 emissive = 0;
+    // Material counts include unreferenced records.
+    u32 emissive = 0, blendMaterials = 0;
     for (u32 i = 0; i < materials_.size(); ++i) {
-        if (isEmissive(materials_[i])) ++emissive;
-        if (i >= libRegion && !matUsed[i - libRegion] && !isZero(materials_[i])) return fmt("free material %u not zero", i);
+        const GPUMaterial& m = materials_[i];
+        emissive += isEmissive(m);
+        blendMaterials += (m.flags & MATERIAL_FLAG_BLEND) != 0u;
+        if (i >= libRegion && !matUsed[i - libRegion] && !isZero(m)) return fmt("free material %u not zero", i);
     }
-    if (emissive != emissiveCount_ || (emissive > 0) != (emissiveCount_ > 0)) return "emissive count differs";
-    // F16 (ticket 06): the BLEND counts, by brute force over the materials and the valid slots.
+    if (emissive != emissiveCount_) return "emissive count differs";
     {
         if (materialUses_.size() != materials_.size()) return "blend tables sized wrong";
-        u32 blendMaterials = 0, blendedInstances = 0;
+        // Recount from valid slots independently of countUse and the incremental use table.
         std::vector<u32> uses(materials_.size(), 0u);
-        for (const GPUMaterial& m : materials_) blendMaterials += (m.flags & MATERIAL_FLAG_BLEND) ? 1u : 0u;
+        u32 blendedInstances = 0, tcInstances = 0;
+        u32 rtInstances = 0, rtMaterials = 0, rvInstances = 0, lqInstances = 0;
         for (const GPUInstance& gi : instances_) {
             if (!(gi.flags & INSTANCE_FLAG_VALID)) continue;
             if (gi.materialIndex >= materials_.size()) return fmt("instance with material %u beyond the library", gi.materialIndex);
+            const GPUMaterial& m = materials_[gi.materialIndex];
             ++uses[gi.materialIndex];
-            blendedInstances += (materials_[gi.materialIndex].flags & MATERIAL_FLAG_BLEND) ? 1u : 0u;
+
+            // Count a slot once even when both BLEND and the flag-only transmission rule admit it.
+            const bool blended = (m.flags & MATERIAL_FLAG_BLEND) != 0u;
+            const bool routable = gates_.routing && (m.flags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
+                                  ((m.flags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u || gates_.routeAll);
+            blendedInstances += blended;
+            tcInstances += (blended || routable);
+
+            if (!gates_.routed(m)) continue;
+            ++rtInstances;
+            rtMaterials += (uses[gi.materialIndex] == 1u);
+            rvInstances += rasterTransportVolumeBoundary(m.flags);
+            lqInstances += rasterTransportLiquid(m.flags);
         }
         if (blendMaterials != features_.blended) return "blend count differs";
         if (blendedInstances != blendedInstances_) return "blended instance count differs";
@@ -2094,39 +2109,10 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if (h.material == NONE ? slot != NONE : (slot == NONE || instances_[slot].materialIndex != h.material))
                 return fmt("held placement %u: drawn state differs", e);
         }
-        // F16 (ticket 24): the raster-transport counts, by brute force over the valid slots.
-        u32 rtInstances = 0, rtMaterials = 0;
-        std::vector<u8> rtSeen(materials_.size(), 0);
-        for (const GPUInstance& gi : instances_) {
-            if (!(gi.flags & INSTANCE_FLAG_VALID) || !gates_.routed(materials_[gi.materialIndex])) continue;
-            ++rtInstances;
-            if (rtSeen[gi.materialIndex] == 0) {
-                rtSeen[gi.materialIndex] = 1;
-                ++rtMaterials;
-            }
-        }
         if (rtInstances != rtInstances_) return "raster-transport instance count differs";
-        // F16 closure (OIT5, second review): the transparent-candidate count under the routing settings, by brute force over the valid
-        // slots and straight from the predicate's clauses (blended, or transmissive and routable: scene thickness or route-all).
-        u32 tcInstances = 0;
-        for (const GPUInstance& gi : instances_) {
-            if (!(gi.flags & INSTANCE_FLAG_VALID)) continue;
-            const u32 f = materials_[gi.materialIndex].flags;
-            const bool routable = gates_.routing && (f & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
-                                  ((f & MATERIAL_FLAG_SCENE_THICKNESS) != 0u || gates_.routeAll);
-            if ((f & MATERIAL_FLAG_BLEND) != 0u || routable) ++tcInstances;
-        }
         if (tcInstances != tcInstances_) return "transparent-candidate instance count differs";
         if (rtMaterials != rtMaterials_) return "raster-transport material count differs";
-        // F16 (ticket 27b): the routed volume count, by brute force over the valid slots.
-        u32 rvInstances = 0;
-        for (const GPUInstance& gi : instances_)
-            if ((gi.flags & INSTANCE_FLAG_VALID) && gates_.routedVolume(materials_[gi.materialIndex])) ++rvInstances;
         if (rvInstances != rvInstances_) return "raster-volume instance count differs";
-        // F16 (ticket 28): the liquid count, by brute force over the valid slots.
-        u32 lqInstances = 0;
-        for (const GPUInstance& gi : instances_)
-            if ((gi.flags & INSTANCE_FLAG_VALID) && routedLiquid(materials_[gi.materialIndex])) ++lqInstances;
         if (lqInstances != lqInstances_) return "liquid instance count differs";
     }
     // F15.1: free and unowned extension groups are zero; the feature counters match the mirror.
