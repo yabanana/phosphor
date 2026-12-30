@@ -44,3 +44,14 @@ add_test(NAME f17_09c_not_json_exits_two
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:launch_args_check> -DFILE=${CMAKE_SOURCE_DIR}/tools/testdata/launch_args/not_json.json -DEXPECT=2
             -P ${CMAKE_SOURCE_DIR}/tools/launch_args_check/expect_exit.cmake)
 set_tests_properties(f17_09c_not_json_exits_two PROPERTIES LABELS "f17;09c" TIMEOUT 300)
+
+# Exercise all three budget rows with the same parser as the app.
+if(PYTHON3_EXECUTABLE)
+    set(f17_presets_file "${CMAKE_CURRENT_BINARY_DIR}/f17_presets.json")
+    add_test(NAME f17_03c_write_presets
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/f17_presets.py argv-json --out "${f17_presets_file}")
+    set_tests_properties(f17_03c_write_presets PROPERTIES LABELS "f17;03c" FIXTURES_SETUP f17_presets)
+    add_test(NAME f17_03c_parse_presets COMMAND launch_args_check "${f17_presets_file}")
+    set_tests_properties(f17_03c_parse_presets PROPERTIES LABELS "f17;03c;09c" FIXTURES_REQUIRED f17_presets
+        PASS_REGULAR_EXPRESSION "ACCEPT preset-native\nACCEPT preset-temporal\nACCEPT preset-denoised\nlaunch args: 3 entries, 0 refused")
+endif()

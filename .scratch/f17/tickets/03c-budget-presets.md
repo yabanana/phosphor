@@ -43,18 +43,18 @@
    "why": "the F16 preset of the temporal scaler without physical lighting: row (a) and the native row keep its scene and lighting options"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "Physical Float32 lighting HDR requires native or F13 denoised reconstruction; standard temporal ABI is RGBA16",
+   "file": "src/options/launch_options.cpp",
+   "find": "Physical Float32 lighting HDR requires native reconstruction",
    "why": "why row (a) carries no lighting option: the parser refuses the temporal scaler with any of them"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "Denoised and standard temporal reconstruction are separate paths",
-   "why": "why row (b) carries --upscaler native: the parser refuses --lighting-denoise metalfx with the temporal scaler"
+   "file": "src/options/launch_options.cpp",
+   "find": "{\"--lighting-denoise\", \"off|custom\"",
+   "why": "RF 53 removed the MetalFX denoiser request. The lit row requests the product denoiser directly."
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "error = \"--render-scale: expected 0.5..1\";",
+   "file": "src/options/launch_options.cpp",
+   "find": "--render-scale: expected 0.5..1",
    "why": "the accepted range of the render scale"
   },
   {
@@ -63,9 +63,9 @@
    "why": "how the engine turns the output size and the scale into the render size: the rule render_extent mirrors"
   },
   {
-   "file": "docs/implementation/F13-RADIOMETRY-POLICY.md",
-   "find": "`--lighting-denoise metalfx` records the request but selects the existing custom Float32 path before graph construction.",
-   "why": "the standing F13 policy: what row (b) really runs is not decided by its argv alone (open point of this ticket)"
+   "file": ".scratch/f17/decisions.md",
+   "find": "(b) the lit preset as the product runs it (named after the reconstruction the report states)",
+   "why": "D17 fixes the production path for the lit budget row."
   }
  ],
  "tests": [
@@ -123,7 +123,7 @@ and every option it uses exists in the parser today (no option of ticket 03a).
 
 **Decisions.** D16 (status `owner`: development acceptance at the T2 preset, 1440p rendered → 4K output, the roadmap's T2
 column, first anchor) and D17 (two measured rows because of limit F5 — (a) the temporal scaler on a preset without Float32
-physical lighting, (b) the denoised scaler on the lit preset — and the native resample as a third row for reference).
+physical lighting, (b) production denoising with native reconstruction on the lit preset — and the native resample as a third row for reference).
 While D16 is not confirmed by the owner the sizes below are the recommended default; a different answer changes the two
 constants `OUTPUT_SIZE` and `RENDER_SCALE` and nothing else.
 
@@ -146,15 +146,14 @@ is above 2560 and only the float32 rounding brings it back
 |---|---|---|
 | `native` | reference | `UNLIT` + `("--upscaler", "native")` |
 | `temporal` | (a) | `UNLIT` + `("--upscaler", "temporal")` |
-| `denoised` | (b) | `LIT` + `("--lighting-denoise", "metalfx", "--upscaler", "native")` |
+| `denoised` | (b) | `LIT` + `("--lighting-denoise", "custom", "--upscaler", "native")` |
 
 `UNLIT = ("--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
 "--lighting-denoise", "off", "--fog", "off")` (the lighting options of the third anchor's preset: with any physical
 lighting option the parser refuses the temporal scaler, fourth anchor).
 `LIT = ("--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64",
-"--reflections", "off", "--ao", "off", "--fog", "on")` (the lighting options of the second anchor's preset, without its
-`--lighting-denoise custom`, which row (b) replaces by `metalfx`; with `metalfx` the parser refuses the temporal scaler,
-fifth anchor, so the row says `--upscaler native`).
+"--reflections", "off", "--ao", "off", "--fog", "on")` (the lighting options of the second anchor's preset, with the denoiser specified
+separately in row (b) alongside the native upscaler).
 
 A row holds the scene, the lighting, the reconstruction and the sizes, and nothing else. The rule is positive, so that
 it needs no list to maintain when ticket 03a adds an option (review 03c-r1, m1): `ROW_OPTIONS` is the set of the option
@@ -167,26 +166,10 @@ measuring ticket appends its own), no F17 effect, fixture, scene or debug option
 `--capture-linear-accumulate`, `--dump-graph`, ...) and no `--force-family` (the Apple9 variant of a row is the row plus
 `--force-family apple9`, added by the caller). No option occurs twice in a row.
 
-**Open point of row (b), stated and not decided here.** The F13 policy in force (last anchor) is that
-`--lighting-denoise metalfx` records the request and then runs the custom Float32 path, not the MetalFX denoised scaler.
-Whether row (b) of D17 then measures "the denoised scaler" is `open:the reconstruction the report of the first run of key
-fused-baseline-denoised names (key of ticket 50, gate FUS-0 of ticket 50b)`: when the report shows the custom fallback, the row is reported under
-that name and D17 needs an amendment by the planner (owner batch); this ticket does not add a diagnostic flag to make the
-native path run. Equally unverified until that run: that `--render-scale 0.6666666` with `--upscaler native` and
-`--lighting-denoise metalfx` renders at 2560 × 1440 (the report's render size must say so; the gate ticket 50b stops
-otherwise).
-
-**What the parser source says about row (b) before step 3** (read 2026-12-20; review 03c cold-read r1). `grep -c
-"LightingDenoiseMode::MetalFX" src/core/launch_options.cpp` → `4`: the value parse of `--lighting-denoise metalfx`, the
-implication that sets `--post`, the rule that refuses it with the temporal scaler (fifth anchor; the row says
-`--upscaler native`, which sets no `temporalUpscale`) and the rule of `--metalfx-native-diagnostic`, an option the row does
-not hold. The other rules that name `lightingDenoise` refuse it only together with options no row holds (an SDK fixture,
-`--debug-reflection-corrupt`, `--legacy-environment`, `--lighting-denoise-energy`, a linear-capture signal, a
-`--material-scenario`). `--rt on` is required, not refused: the rules that name `rtEnabled` refuse only `--rt off`
-together with RT shadows, a non-legacy `--lighting`, GI, RT reflections/AO or transmittance controls; `grep -n "renderScale"
-src/core/launch_options.cpp` finds only the range check of the sixth anchor and the `ao-temporal-wall` fixture rule, which
-needs `--reflection-scene`. This reading is a static check; the proof is step 3, where `{ARGS}` runs the real
-`parseLaunchOptions` on the three rows with `PARSE_TAIL`.
+**Integration update 2026-12-30.** D17 uses the production path for the lit row. RF 53 removed the MetalFX denoiser
+request, so this row selects the custom Float32 denoiser directly. Keep the key `denoised` and name the reconstruction
+from the actual report. The parser check covers all three rows in `f17_03c_parse_presets`. Ticket 50b must still check
+the measured render extent and reconstruction on device.
 
 **Module interface.** `PRESETS` (name → tuple), `ROWS = {"a": "temporal", "b": "denoised", "native": "native"}`,
 `preset(name) -> list` (a new list each call; `KeyError` text `unknown preset <name>`), `render_extent` as above,

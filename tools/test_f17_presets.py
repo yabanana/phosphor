@@ -46,6 +46,7 @@ def test_03c_temporal_row_has_no_physical_lighting():
 
 
 def test_03c_denoised_row_never_asks_for_the_temporal_scaler():
+    assert option_value(preset("denoised"), "--lighting-denoise") == "custom"
     assert option_value(preset("denoised"), "--upscaler") == "native"
 
 

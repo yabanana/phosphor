@@ -23,7 +23,8 @@ SIZE = ("--post", "--resolution", "3840x2160", "--render-scale", RENDER_SCALE)
 PRESETS = {
     "native": SCENE + UNLIT + ("--upscaler", "native") + SIZE,
     "temporal": SCENE + UNLIT + ("--upscaler", "temporal") + SIZE,
-    "denoised": SCENE + LIT + ("--lighting-denoise", "metalfx", "--upscaler", "native") + SIZE,
+    # D17 measures production reconstruction. RF 53 removed the MetalFX denoiser request.
+    "denoised": SCENE + LIT + ("--lighting-denoise", "custom", "--upscaler", "native") + SIZE,
 }
 ROWS = {"a": "temporal", "b": "denoised", "native": "native"}
 
