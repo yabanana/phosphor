@@ -38,6 +38,8 @@ MAX_MIP_LEVELS = 5
 EPSILON = 1.0e-6
 TILE = 16
 DOF_VIEW_NONE, DOF_VIEW_COC, DOF_VIEW_NEAR, DOF_VIEW_FAR = 0, 1, 2, 3
+# Second moment in px² of the three-ring filters at the far point (ticket 20, amendment 2026-12-20).
+FAR_POINT_FILTER_M2 = 8.495838024352722
 R6 = 12.693859122611588  # the radius of a 6 m surface under LENS at 1080 lines
 COMMAND = "{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal"
 FLOOR_NOISE = 2.0 ** -24
@@ -854,7 +856,8 @@ def rehearse(out_dir):
 
     def metrics(name):
         if name == "radius":
-            return lambda c, v: abs(rms_radius(c["out"], centre, ROI_FAR_POINT) / (R6 / math.sqrt(2)) - 1)
+            expected = math.sqrt(R6 ** 2 / 2 + FAR_POINT_FILTER_M2)
+            return lambda c, v: abs(rms_radius(c["out"], centre, ROI_FAR_POINT) / expected - 1)
         if name == "twin":
             return lambda c, v: relative_l1(c["out"], v["out"])
         if name == "far":

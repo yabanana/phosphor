@@ -1,0 +1,20 @@
+{
+ "gate": "DOF-1",
+ "command": "{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal",
+ "value": {
+  "radius": 0.0001090781940700225,
+  "twin": 9.210957049909676e-05
+ },
+ "control_value": {
+  "radius": 0.4876191924479861,
+  "twin": 0.02147348973397628
+ },
+ "noise": {
+  "radius": 0.00010902801232437476,
+  "twin": 9.329833645917225e-05
+ },
+ "threshold": {
+  "radius": 0.007293052920835628,
+  "twin": 0.0014154295708911483
+ }
+}
