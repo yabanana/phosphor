@@ -11,6 +11,8 @@
 // routing change.
 #include <doctest/doctest.h>
 
+#include "core/input.h"
+#include "testbench/bench_run.h"
 #include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -2295,10 +2297,15 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         ECS ecs;
         SceneStore store;
         test::NullTextureManager textures;
-        TransparencyValidation bench(rig, OitOrder{}, 2, 40u);
-        BenchClock clock;
-        CHECK(bench.lateBound() == 37u); // 40 - 2 - 1: clamped to the run
-        bench.setup(ecs, scene, textures);
+        LaunchOptions options;
+        options.materialScene = rig;
+        options.materialToggleEvery = 2;
+        options.warmup = 0;
+        options.frames = 40;
+        BenchRun run(TestBenchType::PBRGrid, options, 1);
+        run.setup(ecs, scene, textures);
+        const auto& bench = dynamic_cast<const TransparencyValidation&>(run.bench());
+        CHECK(bench.lateBound() == 37u);
         store.setTransmissionRouting(true, false);
         const auto sync = [&] {
             store.sync(ecs, scene);
@@ -2320,10 +2327,9 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
             if (glass) store.setBlendGate(update >= 5u);          // nb-glass: the BLEND gate too (the edit adds no routed form)
-            clock.step.frame = update;
-            clock.step.heldEdits = store.heldEditCount();
-            clock.step.routedInstances = store.rasterTransportInstances();
-            bench.update(clock.advance(0.0f), ecs);
+            const auto tick = run.advance(Input{}, 0.0f, update, 1);
+            CHECK(tick.simulation.frame == update);
+            CHECK(run.update(tick.simulation, ecs, store, 0).timedOutAfter == 0);
             sync();
             if (store.heldEditCount() > 0u && heldSyncs++ == 0u) unionWhileHeld = store.pipelineFeatureUnion();
         }
@@ -2384,11 +2390,11 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(engine, "store_->setRoutedBlendGate(true);") == 1u); // the load reopens both halves
     CHECK(engine.find("store_->setRoutedBlendGate(true);") > engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);"));
     CHECK(engine.find("store_->setRoutedBlendGate(true);") < engine.find("store_->sync(*ecs_,*gpuScene_);", engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);")));
-    // What the bench reads of the previous frame's sync.
-    CHECK(countOf(engine, ".frame=presentedFrames_,"
-                          ".heldEdits=store_->heldEditCount(),"
-                          ".routedInstances=store_->rasterTransportInstances(),"
-                          ".featureUnion=store_->pipelineFeatureUnion()},*ecs_);") == 1u);
+    // The full fixture sequence above uses the real bench driver. Keep the union hand-off covered even
+    // when the only consumer of the previous union is a diagnostic line.
+    const auto run = withoutSpaces(readSource("src/testbench/bench_run.cpp"));
+    CHECK(countOf(run, "step.heldEdits=store.heldEditCount();step.routedInstances=store.rasterTransportInstances();"
+                       "step.featureUnion=store.pipelineFeatureUnion();returnbench_->update(step,ecs);") == 1u);
     CHECK(countOf(engine, "store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_HELD_UNROUTE);") == 1u);
     CHECK(countOf(glass, "if(!options_.debugRouteDepthUnheld&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
     CHECK(countOf(glass, "options_.debugRouteDepthUnheld") == 2u); // the held prewarm and the start-up notice, nothing else
