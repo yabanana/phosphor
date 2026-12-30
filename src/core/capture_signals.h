@@ -39,7 +39,7 @@ struct CaptureSignal {
 };
 
 /// Indexed by id.
-inline constexpr std::array<CaptureSignal, 29> CAPTURE_SIGNALS{{
+inline constexpr auto CAPTURE_SIGNALS = std::to_array<CaptureSignal>({
     {.name = "hdr"},
     {.name = "indirect-diffuse"},
     {.name = "direct"},
@@ -69,7 +69,7 @@ inline constexpr std::array<CaptureSignal, 29> CAPTURE_SIGNALS{{
     {.name = "post-blur-vector", .finalPipelines = true},
     {.name = "post-blur-tiles", .finalPipelines = true},
     {.name = "post-display", .finalPipelines = true},
-}};
+});
 
 [[nodiscard]] constexpr std::optional<u32> captureSignalId(std::string_view name) {
     for (u32 id = 0; id < CAPTURE_SIGNALS.size(); ++id)

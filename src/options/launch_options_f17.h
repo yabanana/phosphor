@@ -2,11 +2,10 @@
 // F17 ticket 03a: the command-line surface of F17 (parsing and validation behind `parseLaunchOptions`).
 // Header-only (rule R6), portable (phosphor_core): no Metal header, no glm.
 
+#include "core/capture_signals.h"
 #include "options/launch_options.h"
 #include "renderer/f17_names.h"
 #include "renderer/post/post_settings.h"
-
-#include "core/capture_signals.h"
 
 #include <cmath>
 #include <cstdio>
@@ -15,6 +14,8 @@
 #include <string_view>
 
 namespace phosphor {
+
+static_assert(f17::capture::kAfterDisplayOps + 1 <= CAPTURE_SIGNALS.size());
 
 namespace f17_detail {
 

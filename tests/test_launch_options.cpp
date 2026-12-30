@@ -2555,6 +2555,10 @@ TEST_CASE("launch options: each rule between options keeps its text and its plac
          "--memory-stress and --transient-test exit before the first frame and cannot write l"},
         {"--frames 1 --report-frames f --no-gpu-timing",
          "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass"},
+        {"--post-reference lens:4 --fixed-timestep --warmup 0 --frames 8 --settled-reference 16",
+         "--post-reference cannot be combined with --settled-reference"},
+        {"--dof on --render-path forward",
+         "--render-path forward cannot be combined with --post: it needs the visibility path"},
     };
     for (const auto& [line, refusal] : rules) {
         CAPTURE(line);

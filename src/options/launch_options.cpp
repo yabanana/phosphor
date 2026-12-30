@@ -1472,6 +1472,8 @@ std::span<const Option> launchOptionTable() { return kOptions; }
 std::string launchOptionsHelp() {
     std::string help = "usage: phosphor [options]   (--help alone prints this)\n";
     for (const Option& option : kOptions) {
+        if (option.name == "--post-chain")
+            help += "\nF17 options are parsed for testing. The post effects are not wired into the engine yet.\n";
         help += "  ";
         help += option.name;
         if (!option.value.empty()) {
