@@ -1,0 +1,390 @@
+{
+ "id": "93b",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "tools/f17_budget.py",
+  "tools/test_f17_budget.py",
+  "tools/f17_keys/93b.py",
+  "tests/f17/93b.cmake"
+ ],
+ "q2_first_red_test": "test_93b_budget_units_are_post_exposure_reconstruction_display, the first of the eighteen I write in step 1 (all eighteen are written before any body). It types the valid report (units Post grade 0.5, Post vignette 0.75, Post pre-exposure 0.25, Histogram clear 0.0625, Luminance histogram 0.125, Exposure 0.0625, Temporal reconstruction 0.75, Display tone map 0.5, all four stage flags true, dirt path, grain > 0, grade_lut non-empty, gpu_allocations 0, render size 2560x1440), writes it as report.json in a temporary folder and calls evaluate_budget. It asserts pass true and metrics budget_ms == 3.0, post_ms 1.5, exposure_ms 0.25, reconstruction_ms 0.75, display_ms 0.5. Against the stub (evaluate_budget returns {'pass': True}, no metrics) the assertion on metrics fails, so the test is red by value (I read metrics with .get so the failure is an assertion and not a KeyError).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stub and tests (Red)",
+   "command": "python3 -I tools/test_f17_budget.py",
+   "prints": "one 'FAIL test_93b_...: <reason>' line per test (18 lines) and the last line 'FAILED 18'; exit 1"
+  },
+  {
+   "step": "Step 2 - Evaluators (Green)",
+   "command": "python3 -I tools/test_f17_budget.py",
+   "prints": "last line 'FAILED 8' (tests 8, 9, 10, 12, 13, 15, 16 and 18 still fail; tests 1-7, 11, 14 and 17 pass)"
+  },
+  {
+   "step": "Step 3 - Commands and keys (Green)",
+   "command": "python3 -I tools/test_f17_budget.py",
+   "prints": "last line 'OK' (18 tests), exit 0"
+  },
+  {
+   "step": "Step 4 - first plan (ten keys)",
+   "command": "python3 -I tools/f17_check.py plan --only budget-native --only budget-temporal --only budget-denoised --only budget-native-fused --only budget-temporal-fused --only budget-denoised-fused --only budget-temporal-known-n --only budget-temporal-known-2n --only budget-memory --argv-json build/f17-args/93b.json",
+   "prints": "ticket states only 'lists ten keys (budget-memory-off is added by needs)'; by the plan format of 09a I expect ten 'KEY <name> gate <gate>' lines with RUN/CONTROL/BYTES lines and a last line 'TOTAL BYTES 0' (outputs are report only); the file build/f17-args/93b.json holds 19 entries (10 runs, 9 controls) - the 19 is my derivation, the ticket does not state it. Exit 0."
+  },
+  {
+   "step": "Step 4 - second plan (variant, three keys)",
+   "command": "python3 -I tools/f17_check.py plan --variant apple9-budget --only budget-native@apple9-budget --only budget-temporal@apple9-budget --only budget-denoised@apple9-budget --argv-json build/f17-args/93b-apple9.json",
+   "prints": "three KEY lines (the ticket says 'the second three'); build/f17-args/93b-apple9.json holds 6 entries (3 runs, 3 dof-off controls; native-report is an evaluator control with no argv) - my derivation. Exit 0."
+  },
+  {
+   "step": "Step 4 - launch-argument checker on the first file",
+   "command": "build/f16-writer/tests/launch_args_check build/f17-args/93b.json",
+   "prints": "'ACCEPT <id>' for every run and control (ids like budget-native and budget-native#dof-off) and a last line 'launch args: <n> entries, 0 refused' (ticket says '0 refused'; n not stated, I expect 19); exit 0"
+  },
+  {
+   "step": "Step 4 - launch-argument checker on the variant file",
+   "command": "build/f16-writer/tests/launch_args_check build/f17-args/93b-apple9.json",
+   "prints": "'ACCEPT <id>' for each run and control and a last line 'launch args: <n> entries, 0 refused' (I expect 6); exit 0"
+  },
+  {
+   "step": "Done when - ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_93b_python$\"",
+   "prints": "ctest reports 1 test passed (the test prints OK, 18 tests, visible with -V); needs the configure step that globs tests/f17/93b.cmake, which the ticket does not list as a command"
+  }
+ ],
+ "q4_missing_symbols": [
+  "post.bloom.dirt, post.display.grain, post.display.grade_lut and post.passes (report keys the evaluators read): there is no 'post' object in src/diagnostics/bench_report.cpp today. I found their definitions only in the text of 03b (dirt, grain, grade_lut as a string) and 07b (passes), and neither is in blocked_by of 93b (03b is reached through blocked_by 50; 07b is not reachable from the list I could see).",
+  "pass name 'Denoised roughness channel' is listed as a budget pass but no anchor of this ticket shows it; I found it only by searching src/app/engine.cpp:2742, a file the ticket does not name. 'Post pre-exposure' is likewise shown by no anchor (it comes from conventions / ticket 07). Step 2's 'Stop if' compares names with 'the anchors show', so these two cannot be checked from the anchors.",
+  "values of the typed valid report that the tests need and the ticket does not give: frames of every unit, p95 and dram_bytes of every unit, the grain strength, the grade_lut path, rendering.upscaler_effective and hardware.physical_family (I would type 256, 1.5 x p50, 66355200, 0.5, tools/testdata/f17_look33.cube, 'temporal', 'apple10'); and the exact file/folder layout of the typed results.json beyond 'the format of ticket 09a'.",
+  "how test 15 loads tools/f17_keys/93b.py (by path as ticket 50 says for its own test, or through f17_registry.load of ticket 02, which would also load every other ticket's key module) and which of validate_spec / validate_registry it calls: the ticket says only 'keys validate'."
+ ],
+ "q4b_from_blockers": [
+  "f17_check.read_report(path) -> dict - ticket 09a",
+  "f17_check.validate_spec(name, spec), f17_check.validate_registry(keys), f17_check.RegistryError - ticket 09a",
+  "key spec fields gate, owner, argv, outputs, controls, cpu_controls, needs, timeout, evaluate and the evaluator signature evaluate(context, name, spec, folder) with context['out'] - ticket 09a",
+  "results.json format of the runner (keys[].key, .argv, .result.metrics) and the folders OUT/K/report.json and OUT/K/control-<name>/report.json - ticket 09a",
+  "tools/f17_check.py modes and options used by the child commands and by step 4: run --binary --out --only --variant --wait-lock, plan --only --variant --argv-json - ticket 09a",
+  "f17_presets.preset(name) and f17_presets.render_size(argv) - ticket 03c",
+  "f17_chain_cost.MEASURE, unit_sum(units), spread(values), measured_frames(report) - ticket 50",
+  "report keys post.chain and post.<stage>.present (dof, motion_blur, bloom, display) - named in ticket 50 (written by 03b)",
+  "f17_add_python(<id> stdlib <script>) helper used by tests/f17/93b.cmake - ticket 02",
+  "tools/f17_thresholds.json with gates['CST-1']['value'] - ticket 00b",
+  "launch_args_check, the {ARGS} binary (build/f16-writer/tests/launch_args_check) - ticket 09c",
+  "tools/testdata/f17_dirt128.png - ticket 15",
+  "tools/testdata/f17_look33.cube - ticket 47b"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "The script prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1).",
+   "reading_a": "only an AssertionError counts as a failing test; any other exception from a stub or from my code (KeyError, TypeError) escapes and the script dies with a traceback and no 'FAILED n' line",
+   "reading_b": "every Exception raised by a test is caught and counted as FAIL (ticket 50 says 'per AssertionError'; 93b does not), so the Red run can end with 'FAILED 18' even when a stub returns no metrics"
+  },
+  {
+   "quote": "`off-cost ... prints the child's output unchanged`",
+   "reading_a": "write the string the runner returned exactly as it is, without adding a newline (the last line of the test is then whatever the child ended with)",
+   "reading_b": "print(output), which adds a trailing newline when the child's text lacks one (and the 'last line' is the child's last line)"
+  },
+  {
+   "quote": "the line `INVALID r<k>: <the child's last line>`",
+   "reading_a": "the last non-empty line of the child's output (after stripping trailing whitespace); an empty output gives 'INVALID r1: '",
+   "reading_b": "the last element of output.splitlines() without stripping, which is an empty string if the output ends with a blank line"
+  },
+  {
+   "quote": "`unit <name> mixes post and other passes: <members>`",
+   "reading_a": "<members> is the member names joined by ', '",
+   "reading_b": "<members> is the JSON/Python list of the member names (e.g. ['Display tone map', 'Forward']); the test only has to find 'mixes', but a full-string assertion differs"
+  },
+  {
+   "quote": "`command` = the argv of the call as one string, `\"python3 -I tools/f17_budget.py \" + \" \".join(argv)`",
+   "reading_a": "argv is the list main() received, with the paths as the caller typed them (relative)",
+   "reading_b": "argv is the list after main() made --binary, --out, --thresholds absolute (the record would then hold absolute paths)"
+  },
+  {
+   "quote": "then the lines `| post_ms | … |`, `| exposure_ms | … |`, … (value in the p50 column, other columns empty)",
+   "reading_a": "'| post_ms | | 1.5 | | |' (empty cells without padding spaces)",
+   "reading_b": "'| post_ms |  | 1.5 |  |  |' (two spaces in an empty cell) or a row that stops after the p50 cell; a test that compares the whole line cannot tell which"
+  },
+  {
+   "quote": "`table --runs DIR…`: only the Markdown tables of `measure` … each `DIR` is one repetition folder `r<k>` holding the `results.json`",
+   "reading_a": "a table for every key present in results.json, in name order (a results.json of the memory keys, whose metrics have no units, would then break)",
+   "reading_b": "a table only for the keys whose metrics hold the unit table (the budget and known-cost keys), other keys skipped"
+  },
+  {
+   "quote": "`measure … --control known-cost`: after the threshold value and the folder rule above, starts one runner child with `--only budget-temporal-known-n --only budget-temporal-known-2n` into `DIR/known`",
+   "reading_a": "the child is started with --wait-lock last when measure was given --wait-lock, as in the main paragraph (the rule is stated only there)",
+   "reading_b": "the known-cost child never gets --wait-lock because this paragraph does not repeat it"
+  },
+  {
+   "quote": "`ratio` outside 1.5 … 2.5 → `INVALID: known cost does not scale`; `(y − x) / (b − a)` outside 0.5 … 1.5",
+   "reading_a": "closed valid range: exactly 1.5, 2.5, 0.5 and 1.5 are accepted",
+   "reading_b": "half-open or open range: a ratio exactly on a bound is invalid; no typed test sits on a bound"
+  },
+  {
+   "quote": "first failing reason, in this order: `gpu allocations <n>`, `post unit <name>`, `post.passes <v>` (not 0), and `post.passes absent` when the report has no `post` object or no `post.passes`",
+   "reading_a": "literal order: a report with a Post unit and no post object returns 'post unit <name>'",
+   "reading_b": "'post.passes absent' is checked before 'post.passes <v>' because the value cannot be read otherwise, and I cannot tell whether it also comes before 'post unit'"
+  },
+  {
+   "quote": "the value is `gates[\"CST-1\"][\"value\"]` of `FILE` … absent or `null`, or `FILE` absent → `gate CST-1: no threshold value` and exit 5",
+   "reading_a": "a value that is present but not a number (a string, an object, a bool) is also 'no threshold value' and exit 5",
+   "reading_b": "a value that is not a number is 'bad thresholds file <path>' and exit 2; the ticket only covers absent, null, a non-JSON file and a 'gates' that is not an object"
+  }
+ ],
+ "q6_not_doing": [
+  "No run of any key on the device: no {APP}, no tools/f17_check.py run, no measure/off-cost against a real binary (the tests use a fake runner; nothing runs on the device in this ticket).",
+  "No gate object and no verdict: CST-1, CST-2, CST-4 belong to ticket 93, CHN-8j to ticket 94 (gates is empty here); I write no threshold into a key (validate_spec refuses it) and do not edit tools/f17_thresholds.json (generated by 00b).",
+  "No preset option typed here: rows come only from f17_presets.preset (03c); I do not edit tools/f17_presets.py, tools/f17_chain_cost.py, tools/f17_check.py, tools/f16_band.py or any file of src/ (bench_report.cpp, post_processor.cpp, metalfx_denoise.cpp are anchors only).",
+  "No bloom-off control for the budget keys (apply_control cannot remove --bloom-dirt and 03a refuses a dirt path with bloom off): the control is dof-off.",
+  "No judging of the native row, the -fused keys or the @apple9-budget keys against 2.0 ms; they are RECORDED only.",
+  "No summing of the 'F13 denoise ...' passes, 'Tone curve chart probe' or 'EDR capture to SDR' into the budget (the last two are refused with 'diagnostic pass').",
+  "No lock in the tool (no gpu_lock.hold, no heavy_lock.py wrapper): the tool takes no lock itself; --wait-lock is only passed to the child.",
+  "No edit of docs/perf-log.md or docs/opt-log.md (rule R10, ticket 96 only) and no creation of tools/testdata/f17_dirt128.png or f17_look33.cube (tickets 15 and 47b).",
+  "No resolution of the open point of row (b) (whether the denoised row runs the MetalFX denoised scaler or the custom Float32 path) and no moving-camera budget preset (request to 03c; MBL-9 of 38b measures motion blur on motion).",
+  "No hand registration of the ctest and no edit of tests/CMakeLists.txt: only f17_add_python(93b stdlib tools/test_f17_budget.py) in tests/f17/93b.cmake.",
+  "No --post-chain in the default keys (the chain mode the binary runs by default is measured; only the -fused keys append it).",
+  "No commit of build/f17-args/93b.json or 93b-apple9.json (generated by step 4)."
+ ],
+ "q7_stops": [
+  "A test passes against the stub in step 1 (the Red run does not end with 'FAILED 18'): rewrite the test, do not lower the count.",
+  "tools/f17_chain_cost.py does not export MEASURE, unit_sum, spread and measured_frames under these names (ticket 50 changed).",
+  "tools/f17_check.py lacks read_report / validate_spec / the plan and run options the ticket uses, or tools/f17_presets.py lacks preset / render_size.",
+  "A pass name of Contracts is no longer the one the anchors show (step 2): report the name.",
+  "The Green count of step 2 is not 'FAILED 8', or the final run of step 3 is not 'OK' with 18 tests.",
+  "validate_spec of ticket 09a refuses a field of a key (step 3): quote its reason.",
+  "An entry of the plans or of the checker in step 4 is REFUSED (an option of 03a or a rule between options excludes the command as written): quote the line, change no option here; also if tools/testdata/f17_dirt128.png or f17_look33.cube does not exist so that the argv cannot be accepted.",
+  "The first plan of step 4 does not list ten keys, or the variant plan does not list three, or {ARGS} does not end with '0 refused' twice.",
+  "tools/f17_thresholds.json exists with a shape other than {'gates': {'CST-1': {'value': ...}}} (the tool's own rule: not JSON or 'gates' not an object is exit 2)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The four files of owns, as the key.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Same first red test as the key, failing by value; FAILED 18.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 18 / FAILED 8 / OK (18 tests), ten and three keys, 0 refused twice match the steps; TOTAL BYTES 0 and the entry counts 19 and 6 follow from 09a's planned_bytes and the key table (r2 q4[2]); the ctest form is a resolved value of conventions.md.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The post fields are defined by ticket 03b (and post.passes written by 07b), neither a direct blocked_by of 93b.",
+   "fix": "blocked_by gains 03b ('the evaluators read the post object of report schema 14 that it defines: post.chain, post.<stage>.present, post.bloom.dirt, post.display.grain, post.display.grade_lut, post.passes (ticket 07b writes it in every --post run ...)')."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "No anchor showed 'Denoised roughness channel', and 'Post pre-exposure' cannot be anchored before ticket 07, so the Step 2 stop could not be checked for them.",
+   "fix": "anchor 15 (appended, no renumbering): src/app/engine.cpp 'frameGraph_.addPass(\"Denoised roughness channel\"' (occurs once); Step 2 Stop if: '`Post pre-exposure` is not in the tree before ticket 07: compare it with `kPreExposure` of ticket 03a and conventions.md'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Fields of the typed reports the checks read (frames, p95, dram_bytes, grain, grade_lut, upscaler, families) had no typed value.",
+   "fix": "Step 1: 'every unit `frames` 256, `gpu_ms.p95` equal to its p50, `dram_bytes` 1024; `post.display.grain` 0.5, `post.display.grade_lut` \"tools/testdata/f17_look33.cube\", `post.chain` \"explicit\"; `rendering.upscaler_effective` \"temporal\" (\"native\" in the denoised report); `hardware.effective_capabilities` and `hardware.physical_family` \"apple10\" (test 14: effective \"apple9\")'."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "How test 15 loads the key module and which validators it calls was not stated.",
+   "fix": "Step 1: 'Test 15 loads only tools/f17_keys/93b.py, by path (importlib.util.spec_from_file_location(\"f17_keys_93b\", REPO / \"tools/f17_keys/93b.py\")), calls f17_check.validate_spec(name, spec) on each of its keys, then f17_check.validate_registry(KEYS)'."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[6]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[9]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[10]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[11]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q4b[12]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket, as the reader states (03b is now a direct blocker too).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether a non-assertion exception counts as a failing test was open; the Red line FAILED 18 needs the script to survive a crash.",
+   "fix": "Step 1: '(any `Exception` a test raises fails it, reason `<type name>: <message>`, so a crash is counted and never ends the script; the tests read results with `.get(...)` so that against the stub they fail on an assertion, by value)'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The trailing newline of the relayed band output was open.",
+   "fix": "off-cost: 'prints the child's output unchanged (`sys.stdout.write(output)`, then a newline when it does not end with one)'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which line is 'the child's last line' was open.",
+   "fix": "measure: '(here and below the last non-empty line of its output with trailing white space removed, empty when there is none)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The format of <members> was open.",
+   "fix": "'(`<members>` the member names joined by `, `; its time cannot be split)'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether record.json's command holds the typed or the absolute paths was open.",
+   "fix": "measure: '`argv` being the list `main` received, before its paths are made absolute'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The spacing of empty table cells was open.",
+   "fix": "Table: 'Every row is `\"| \" + \" | \".join(cells) + \" |\"` with an empty string for an empty cell (`| post_ms |  | 1.5 |  |  |`)'."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which keys get a table was open (memory keys have no units).",
+   "fix": "Table: 'The tables are those of the keys whose `result.metrics` holds `units` in the first folder, in name order (other keys skipped).'"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "--wait-lock of the known-cost child was stated only in the main paragraph.",
+   "fix": "known-cost: 'into `DIR/known`, with `--wait-lock` last when `measure` was given it, as above'."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Open or closed bands were not stated (no test on a bound).",
+   "fix": "known-cost: '(the two bands below are closed: a value equal to a bound is inside)'."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The place of 'post.passes absent' in the order was open.",
+   "fix": "evaluate_memory_off: '`post.passes <v>` (not 0), or in its place `post.passes absent` when ...'."
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "A threshold value that is present but not a number was not covered.",
+   "fix": "measure: '`null`, not a number (a `bool` included), or `FILE` absent -> `gate CST-1: no threshold value` and exit 5' (the 09a evaluator rule: a number needed, none found)."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with the key and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The four stops of the key were found in their steps; the extra reader stops are consistent with blocked_by.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

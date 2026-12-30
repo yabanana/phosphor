@@ -1,0 +1,5 @@
+{"entries": [
+  {"id": "bench-one", "argv": ["--bench", "1", "--frames", "30", "--no-ui", "--fixed-timestep", "--offscreen"]},
+  {"id": "empty", "argv": []},
+  {"id": "repeated", "argv": ["--no-ui", "--frames", "30", "--frames", "4", "--no-ui"]}
+]}

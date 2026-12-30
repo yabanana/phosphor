@@ -1,0 +1,200 @@
+{
+ "id": "03a",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "src/renderer/f17_names.h",
+  "src/core/launch_options_f17.h",
+  "src/core/launch_options.h",
+  "src/core/launch_options.cpp",
+  "tests/f17/test_f17_names.cpp",
+  "tests/f17/test_f17_options.cpp",
+  "tests/f17/03a.cmake"
+ ],
+ "q2_first_red_test": "Step 1 writes all 13 cases at once against stubs; the first one I would write and run is 'F17 03a: capture signals 21-28 by name and id' in tests/f17/test_f17_names.cpp. It fails by value before any lookup exists: the stub f17CaptureSignalId returns std::nullopt (so f17CaptureSignalId(\"post-input\") == 21 is false), and REQUIRE(f17CaptureSignalName(21) != nullptr) fails because the stub returns nullptr (checked before the string comparison, so no null dereference). The whole red run must read 13 cases, 2 passed (pass names, defaults), 11 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Prerequisite of every step (not stated in the ticket, taken from conventions.md 'Commands in tickets')",
+   "command": "python3 -I tools/f16_user_presets.py --worktree <worktree> (once), then tools/f16_build.sh f16-writer",
+   "prints": "the path of the build log; the ticket itself only says 'the build succeeds'"
+  },
+  {
+   "step": "Step 1 — Stubs and tests (red)",
+   "command": "{TESTS} -tc=\"F17 03a:*\"  i.e. build/f16-writer/tests/phosphor_tests -tc=\"F17 03a:*\"",
+   "prints": "[doctest] test cases: 13 | 2 passed | 11 failed (the two passing: 'pass names ...' and 'defaults mean no effect'); the Green line says this red run is recorded before any stub is replaced"
+  },
+  {
+   "step": "Step 2 — Lookup functions",
+   "command": "{TESTS} -tc=\"F17 03a:*\"",
+   "prints": "[doctest] test cases: 13 | 5 passed | 8 failed (capture signals, signal before, fixture/reference/debug-view/scene words now pass; focus script and corruption names still fail)"
+  },
+  {
+   "step": "Step 3 — The option parser and its two hooks",
+   "command": "{TESTS} -tc=\"F17 03a:*\" and {TESTS} -tc=\"F16 03*\"",
+   "prints": "first: test cases: 13 | 9 passed | 4 failed (still failing: implication, the two refusal cases, help); second: 0 failed (the number of F16 cases is not stated)"
+  },
+  {
+   "step": "Step 4 — Implications and help",
+   "command": "{TESTS} -tc=\"F17 03a:*\"; the stop check is {PY} tools/phase_plan.py lint --anchors",
+   "prints": "first: test cases: 13 | 11 passed | 2 failed (the two refusal cases of section E); the lint is a stop condition only, its success output is not stated in the ticket (it 'names' an anchor that no longer occurs exactly once)"
+  },
+  {
+   "step": "Step 5 — Refusals",
+   "command": "{TESTS} -tc=\"F17 03a:*\"; then {TESTS} (whole run); then {SYNTAX} = bash tools/syntax_check_macos.sh build/f16-writer",
+   "prints": "test cases: 13 | 13 passed | 0 failed; whole run 0 failed (no printed line is quoted); {SYNTAX} exit status 0 (no printed line stated)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_03a_doctest$\" (ticket 02's helper registers it; it runs {TESTS} -tc=\"F17 03a:*\"), plus the whole {TESTS} and {SYNTAX}",
+   "prints": "f17_03a_doctest passed (13 cases, 0 failed); whole {TESTS} 0 failed; {SYNTAX} exits 0"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [
+  "PostSettings with the members lens, bloom, dof, motionBlur, grade, lensEffects, fused (and every field used in sections B-E: lens.sensorHeight/fNumber/focusDistance/bladeCount/bladeRotation, bloom.enabled/strength/levels/dirtPath/dirtIntensity, dof.enabled/maxRadiusPx, motionBlur.enabled/shutterFraction/maxRadiusPx/samples, grade.lutPath/evMin/evMax, lensEffects.chromaticStrength/vignetteStrength/grainStrength/grainSeed) in src/renderer/post/post_settings.h - ticket 04 (file not in the tree yet)",
+  "anyEffect(const PostSettings&) - ticket 04",
+  "validatePostSettings(const PostSettings&, float fovYRadians, std::string& error) - ticket 04",
+  "lensFocalLength(float fovYRadians, float sensorHeight) - ticket 04",
+  "f17_add_doctest(<id> <source>...) CMake helper, the tests/f17/*.cmake glob that includes 03a.cmake, the tests/f17/ folder, and the ctest name f17_03a_doctest it registers - ticket 02"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`{TESTS} -tc=\"F17 03a:*\"` reports `test cases: 13 | 2 passed | 11 failed`",
+   "reading_a": "the literal text of the doctest summary line must match, with single spaces",
+   "reading_b": "only the numbers matter: doctest pads each count to a common width (e.g. 'test cases: 13 |  2 passed | 11 failed | 0 skipped'), which is why ticket 02's guard regex is 'test cases: +0 \\|'; I take reading b"
+  },
+  {
+   "quote": "a word option writes its words (`expected explicit or fused`)",
+   "reading_a": "for --post-fixture (seven words), --debug-post-corrupt-like and on/off options the message lists the words in the order of the f17::kFixtureNames table, joined with ', ' and a final ' or '",
+   "reading_b": "the words follow the order of the option table of conventions.md (none, impulse, impulse-sweep, edge, ...), or --bloom/--dof/--motion-blur write 'on or off' - the ticket gives the exact text only for --post-chain, --post-reference, --lens-focus-script and --debug-post-view (tests check only the option name)"
+  },
+  {
+   "quote": "`<range text>` is the `accepted` cell of the row in ASCII (`≤` as `<=`) ... `--lens-blades` | 0, or 3 ≤ v ≤ 16 ... `--lens-focus-distance` | v > 0 (and section E, row 1)",
+   "reading_a": "copy the cell literally: 'expected 0, or 3 <= v <= 16' and 'expected v > 0'",
+   "reading_b": "normalise it: 'expected 0 or 3 <= v <= 16' and 'expected v > 0 and above the focal length'; the cell is not a pure inequality for these two rows (tests only look for the option name)"
+  }
+ ],
+ "q6_not_doing": [
+  "no .cpp file and no edit of CMakeLists.txt, cmake/App.cmake or tests/CMakeLists.txt (rule R6; the registration glob and helpers are ticket 02's)",
+  "no behaviour behind a field: not applying --fov-y or the focus script to the camera or lens (ticket 07b), no capture sources, no report object (03b), no scene host or scene bodies (08c and the fixture tickets), no opening of --bloom-dirt or --grade-lut files (tickets 14, 45), no kernel flag mapping of a corruption name",
+  "no render pass added, no pipeline requested, no change of src/app/engine.cpp (captureSignalIsScalarF16 stays; it is false for 21-28)",
+  "no extra name in kPassNames, kCorruptions, kPostScenes or the capture ids (closed lists, rule R3); no camera-only motion option, no look-table-size option",
+  "no row 22 in validateF17Options (number vacant on purpose); no row for --post-reference with --settled-reference",
+  "no edit of F16 files (launch_options_f16.*, f16_names.h, capture_signals.h), of parseU32 or of any existing launcher rule; no weakening of an accepted/refused row of the test tables if a launcher rule disagrees (report instead)",
+  "no rename of PostSettings members if ticket 04 froze other names (report); no change to ticket, conventions or decision files",
+  "no run of {APP}, no GPU process, no device gate, no tools/ script other than the writer build helper, the doctest binary, {SYNTAX} and phase_plan.py lint; no roadmap tick",
+  "no 'post' implied by --post-scene alone, and applyF17Implications never clears out.post"
+ ],
+ "q7_stops": [
+  "a name of section A equals a name of f16::kPassNames (the static_assert / pass-names case fails with correct data)",
+  "the stub header does not compile because PostSettings has no member with a name used in sections B-D (ticket 04 froze other names): report them, do not rename",
+  "a word table of section A has another length than its enum has values (the static_assert fails from the Step 1 build on)",
+  "the red run of Step 1 (or a later green) reports a count other than the ticket's (13 | 2 passed | 11 failed, then 5/8, 9/4, 11/2, 13/0), or a case passes or fails intermittently: reproduce and explain before going on",
+  "an accepted row of section C / the test tables is refused by a launcher rule that is not in this ticket (report the argv and the message; do not weaken the row)",
+  "an anchor of the ticket no longer occurs exactly once ({PY} tools/phase_plan.py lint --anchors names it)",
+  "a row of section E cannot be reached because an earlier launcher rule refuses its argv with another message (report the argv and the message that came first)",
+  "the F17 registration helper f17_add_doctest, the tests/f17 glob or post_settings.h (tickets 02 and 04) are missing from the tree, so the build or ctest f17_03a_doctest cannot exist",
+  "the whole {TESTS} run reports a failure outside F17 03a, or {SYNTAX} exits non-zero, after Step 5",
+  "a need for a .cpp or a root CMakeLists edit (rule R6: stop and report)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The seven files of owns, as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Same first red test as the key, failing by value; 13 | 2 passed | 11 failed.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "The counts 13|2|11, 5/8, 9/4, 11/2, 13/0 match the steps; the build and ctest commands are resolved values of conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (04 or 02), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (04 or 02), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (04 or 02), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (04 or 02), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (04 or 02), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Doctest pads the counts and appends '| 0 skipped'; a literal comparison of the summary line would make a writer stop on a correct red run.",
+   "fix": "Step 1 Red: '(here and in every step the numbers of doctest's summary line are compared: doctest pads the counts to one width and appends `| 0 skipped`, which is why ticket 02 matches `test cases: +0 \\|`)'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The word order and joiner of a word option's message were open (message text only; the tests check the option name).",
+   "fix": "Section C: 'a word option writes its words in the order of its `value` cell (for `--post-fixture` the order of `f17::kFixtureNames`), joined by `, ` with ` or ` before the last (`expected explicit or fused`, `expected on or off`)'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether the range text copies the parenthesis and the text after ';' of an accepted cell was open (message text only).",
+   "fix": "Section C: '`<range text>` is the `accepted` cell of the row in ASCII without its parenthesis and without what follows a `;` (... `--lens-blades: expected 0, or 3 <= v <= 16, got '2'`, `--lens-focus-distance: expected v > 0, got '0'`)'."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with the key, Out of scope and rule R6; nothing listed contradicts a step.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The four stops of the key were found in their steps (launcher rule refusing an accepted row, PostSettings names, anchor not unique, unreachable row of section E).",
+   "fix": null
+  },
+  {
+   "item": "fix-check m1",
+   "defect": true,
+   "severity": "minor",
+   "why": "Review cold-read-fix-check m1: the refusal row {--debug-post-view, bloom-level} is also refused by row 26 (bloom off), so it does not show the parser rule in the final ctest.",
+   "fix": "Section E refused list: '`{--bloom, on, --debug-post-view, bloom-level}` (the bare word of `kDebugViewNames` is not a value; with the bloom on, row 26 does not refuse level 0, so only the parser refuses this argv)'. Case count unchanged."
+  }
+ ],
+ "verdict": "pass"
+}

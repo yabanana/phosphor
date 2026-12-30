@@ -1339,6 +1339,14 @@ TEST_CASE("every signal of the linear capture is refused without its producer") 
         {"guide-material", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
         {"guide-emission", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
         {"resolve-normal", {}, {}, nullptr},
+        {"post-input", {"--bloom", "on"}, {}, "--capture-linear-signal post-input requires at least one post effect, fixture or reference"},
+        {"post-dof", {"--dof", "on"}, {}, "--capture-linear-signal post-dof requires --dof on"},
+        {"post-motion-blur", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-motion-blur requires --motion-blur on"},
+        {"post-bloom", {"--bloom", "on"}, {}, "--capture-linear-signal post-bloom requires --bloom on"},
+        {"post-coc", {"--dof", "on"}, {}, "--capture-linear-signal post-coc requires --dof on"},
+        {"post-blur-vector", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-blur-vector requires --motion-blur on"},
+        {"post-blur-tiles", {"--motion-blur", "on"}, {}, "--capture-linear-signal post-blur-tiles requires --motion-blur on"},
+        {"post-display", {"--vignette", "1"}, {}, "--capture-linear-signal post-display requires --grade-lut, --chromatic-aberration or --vignette"},
     };
     CHECK(std::size(rows) == CAPTURE_SIGNALS.size());
     LaunchOptions o;

@@ -1,0 +1,282 @@
+{
+ "id": "30",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "tools/f17_reference_motion_blur.py",
+  "tools/test_f17_reference_motion_blur.py",
+  "tests/f17/30.cmake",
+  "tests/f17/motion_blur_literals.h",
+  ".scratch/f17/rehearsal/MBL-1.json"
+ ],
+ "q2_first_red_test": "Step 1 writes four tests together; I write test_30_hash_matches_the_integers first: it compares hash24 over the six triples (0,0,0), (1,0,0), (0,1,0), (0,0,1), (7,3,5), (1919,1079,4095) with [0, 7164471, 12886244, 11169684, 1085969, 11578495]. It fails by value because the Step 1 stub module (tools/f17_reference_motion_blur.py, created before the tests) has hash24 return 1, so the first triple already gives 1 instead of 0. The other three Step 1 tests fail the same way (blur_vector and sky_motion stubs return (-1.0, -1.0), tile_max and neighbour_max return their first argument unchanged), so the red run ends with FAILED 4.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub module, registration, first four tests (red)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "four lines FAIL <name>: <reason>, last line FAILED 4, exit 1"
+  },
+  {
+   "step": "Step 1 — green after functions 1 to 4 (hash24/jitter, blur_vector, sky_motion, tile_max/neighbour_max) without mutant branches",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line OK, exit 0 (4 functions test_30_*; the script prints no count)"
+  },
+  {
+   "step": "Step 2 — Weights, gather and the box filter (red)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line FAILED 4 (gather_table, box_filter_closed_form, uniform_field_is_a_box_filter, mutants_change_only_their_target)"
+  },
+  {
+   "step": "Step 2 — green after functions 5, 6, 8 and the four mutants blur-scale, blur-sign, blur-depth, blur-sky",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line OK (8 functions test_30_*)"
+  },
+  {
+   "step": "Step 3 — The stage and the layered scenes (red)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line FAILED 2"
+  },
+  {
+   "step": "Step 3 — green after functions 7 (stage) and 9 (render, accumulate)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line OK (10 functions test_30_*)"
+  },
+  {
+   "step": "Step 4 — The export (red)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line FAILED 1 (the stub literals_text is empty)"
+  },
+  {
+   "step": "Step 4 — generate the header after implementing twin_literals, literals_text and the literals subcommand",
+   "command": "{NPY} tools/f17_reference_motion_blur.py literals --out tests/f17/motion_blur_literals.h",
+   "prints": "nothing, exit 0, the file is written; then commit it"
+  },
+  {
+   "step": "Step 4 — green",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line OK (11 functions test_30_*)"
+  },
+  {
+   "step": "Step 5 — Rehearse MBL-1 (red)",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line FAILED 2 (rehearsal_inputs_come_from_the_shared_mirror, rehearsal_record_has_the_six_fields)"
+  },
+  {
+   "step": "Step 5 — green: the rehearsal at 1280x720, then commit the record unchanged",
+   "command": "{NPY} tools/f17_reference_motion_blur.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0; line 'MBL-1 box_error value <v> noise <n> control blur-scale <c> margin <m> threshold <t>' with margin >= 9, and line 'MBL-1 mutant blur-sign box_error <x>'; writes .scratch/f17/rehearsal/MBL-1.json with the six keys; no third line when the margin is >= 9"
+  },
+  {
+   "step": "Step 5 — green: test file",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "last line OK (13 functions test_30_*: 4+4+2+1+2; no stated command counts them, the script prints no count)"
+  },
+  {
+   "step": "Step 5 / Done when — writer build and ctest (the ticket gives only the build command and 'ctest f17_30_python passes'; the ctest argv is from conventions)",
+   "command": "tools/f16_build.sh f16-writer   then   ctest --test-dir build/f16-writer -R \"^f17_30_python$\"",
+   "prints": "the build configure step globs tests/f17/*.cmake; ctest reports f17_30_python Passed (it runs the numpy interpreter on tools/test_f17_reference_motion_blur.py, last line OK). The presets step 'python3 -I tools/f16_user_presets.py --worktree <worktree>' is in conventions, not in the ticket."
+  }
+ ],
+ "q4_missing_symbols": [
+  "GPUPostChainParams::nearPlane (named as the carrier of the engine's near plane 0.05) is in no file of the tree (grep of src finds nothing) and in no text I may read. I do not need it: near is an argument of stage and the export uses the constant 0.05.",
+  "tools/test_f17_check.py (ticket 09a), cited as 'the form' of the test script: not in the tree, and 09a is not in blocked_by. The form is restated in the ticket (FAIL <name>: <reason> lines, last line OK or FAILED <n>), so I write it from that text.",
+  "Serialisation of .scratch/f17/rehearsal/MBL-1.json is not stated beyond 'exactly the six keys' (indent, key order, final newline, float formatting); I would use json.dump with indent 2, the keys in table order, a final newline. No test pins it.",
+  "Tolerances of the literal comparisons are not stated for: box_filter at pixels 6 and 8 (0.3125, 0.5625), the accumulation literals at pixels 6 and 8, the far-layer values (0.125, 0.5, 0.25, depths, motions) and the tile and neighbour maxima. I would use 1e-12 or exact equality (all are exact binary fractions or computed values within 1e-12 of the typed ones).",
+  "No stated command prints or asserts the counts of 'Why these values' (666, 195, 33, 62, 68, 436) or the stable count 121; Step 4 asserts only >= 64 stable entries and non-zero sky vectors. I cannot check my kStable against the planner's 121 with the commands of the ticket.",
+  "The expected numbers of the rehearsal (value, control_value, noise) at 1280x720 and 128x64 are not stated; the only check is margin >= 9 (and, at 128x64, value < threshold < control_value). If the 128x64 inequality fails nothing says what to do (the Stop-if of Step 5 covers only the 1280x720 margin).",
+  "The scene dict has no stated key for the margin M (I derive it as (background.shape[1] - W) // 2); the behaviour of render when 'far' is present without 'background_mask' is not stated (only 'a scene without far ignores the mask'); box_filter is defined for L > 0 only (a zero vector); the stub value of the 'tile' key of the stage stub dict is not stated (I would use 1).",
+  "The commit message and branch for 'commit the file' (Step 4) and 'commit the record' (Step 5) are not in the ticket (conventions R7 gives only the merge subject and the Co-Authored-By trailer rule)."
+ ],
+ "q4b_from_blockers": [
+  "f17_add_python(<id> <stdlib|numpy> <script> [<stem>]) and the F17 block of tests/CMakeLists.txt that globs tests/f17/*.cmake (ctest name f17_30_python): ticket 02. Not in the tree: tests/CMakeLists.txt has no f17 block and tests/f17/ does not exist yet.",
+  "fixture(name, width, height) -> dict of tools/f17_fixtures.py (numpy float32 arrays top row first: color (H, W, 3), depth (H, W), motion (H, W, 2), plus distance (H, W); NEAR_PLANE = 0.05; motion-bars has motion (24, 8) and distance 6): ticket 08d. tools/f17_fixtures.py does not exist in the tree.",
+  "The resolved {NPY} argv: conventions elides it ('the offline uv run ... --with numpy python -I line'); ticket 02 states it as '${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I' (the resolution itself is ticket 00a, which is not in blocked_by)."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "exits 1 with the message `ambiguous maximum at tile (x, y)` when the two longest candidates of a tile maximum or of a neighbour maximum differ in squared length by less than 1/1024 and are not equal vectors (the tile arrays are compared at every element)",
+   "reading_a": "Sort all candidates by squared length and take the first two entries, duplicates counted: candidates (3,0), (3,0), (2.9999,0) pass, because the two longest are equal vectors.",
+   "reading_b": "Collapse equal vectors first and compare the two longest distinct vectors: the same candidates raise, because (3,0) and (2.9999,0) differ by less than 1/1024 in squared length."
+  },
+  {
+   "quote": "`rehearsal_inputs(width, height)` -> `(color, motion, depth, vector)`: the three arrays of `f17_fixtures.fixture(\"motion-bars\", width, height)` ... (`numpy.array_equal`) together with 'Arithmetic is float64'",
+   "reading_a": "Return the float32 arrays exactly as the mirror returns them (the colour differences inside gather are then formed in float32 before the float64 weights).",
+   "reading_b": "Cast the three arrays to float64 for the model; numpy.array_equal passes in both readings, but value and noise of the record differ in the low digits."
+  },
+  {
+   "quote": "`test_30_mutants_change_only_their_target` works function by function: each mutant gives the stated value in its target, and every other function evaluated on the same case with that mutant equals its value with `mutant=None`.",
+   "reading_a": "Only the three cross-checks the paragraph lists are tested: blur_vector with blur-depth and blur-sky, sky_motion with the other four names, depth_weights with the other four names.",
+   "reading_b": "Every function that takes mutant (also gather, sample_weight, stage, and blur_vector with blur-stale) is evaluated with every non-target name and compared with its unmutated value."
+  },
+  {
+   "quote": "`test_30_gather_table` checks the one-dimensional cases U, A, B, B' and E of Contracts without a mutant (the exact ones with `==`, the others within 1e-12)",
+   "reading_a": "'Exact' means the values the text marks 'exactly': pixel 0 of case A, pixel 7 of case B (0.2) and every pixel of case E; the rest (0.25, 0.5, 3.25 ...) within 1e-12.",
+   "reading_b": "'Exact' also covers every value that is an exact binary fraction (0.25, 0.5, 3.25, 1) and only the non-representable ones (0.6000000000000001, the depth weights) use the tolerance."
+  },
+  {
+   "quote": "writes `DIR/MBL-1.json` ... `command` | the string `{NPY} tools/f17_reference_motion_blur.py rehearse --out <DIR>` with `<DIR>` as given",
+   "reading_a": "<DIR> is str(out_dir) as the function received it (the typed relative text from the command line; the temporary absolute path when the test calls rehearse directly).",
+   "reading_b": "<DIR> is the normalised form (str(pathlib.Path(out_dir)), or the resolved absolute path), so a trailing slash or './' typed by the caller does not appear."
+  }
+ ],
+ "q6_not_doing": [
+  "I do not edit tests/CMakeLists.txt or define f17_add_python (ticket 02 owns it); tests/f17/30.cmake holds only the one f17_add_python(30 numpy tools/test_f17_reference_motion_blur.py) line.",
+  "I do not write or re-implement any fixture, nor tools/f17_fixtures.py (tickets 08a and 08d): the rehearsal imports fixture('motion-bars', width, height).",
+  "I do not write the shared C++/MSL kernel, its doctest or the twin comparison (ticket 32), nor the time offsets as C++ (ticket 31).",
+  "I do not rehearse MBL-2 to MBL-8, add the runner keys or the device metrics (ticket 37, run by ticket 38), and I do not copy the threshold into the gate object of ticket 38 (that happens when it is frozen).",
+  "I do not build the three-dimensional scenes or the accumulation references on the device (tickets 35, 35b, 36), and I run nothing on the device ({APP}, GPU lock).",
+  "I include no file under src/ or shaders/ in the model; shaders/temporal_motion.h is read only for the motion convention and is not changed.",
+  "I do not import numpy or f17_fixtures at module level (import f17_reference_motion_blur must work without numpy).",
+  "I do not change sky_motion to make the sky test pass, do not widen the 2/12, 1/12 or 1/64 bounds, and do not tune the scene twin silently when a Stop-if fires.",
+  "I do not edit tests/f17/motion_blur_literals.h by hand (only the literals command writes it), and I do not commit a record whose margin is below 9.",
+  "I do not implement the mirrored background reconstruction or the velocity-direction weights (research MF1, MF3), and I do not change the weights or constants of decision D09.",
+  "I do not write docs/perf-log.md, docs/opt-log.md or .scratch/f17/handoff/*, and I do not touch the F16 tools or tests."
+ ],
+ "q7_stops": [
+  "Step 1: {NPY} cannot import numpy (the offline numpy interpreter is not available).",
+  "Step 1: tests/CMakeLists.txt has no f17_add_python (ticket 02 not in the base). In the worktree I was given this already holds: the file has no F17 block and tests/f17/ does not exist, so I would stop and report before registering.",
+  "Step 1: the yaw case returns (-16.33, 0): I report which term or the matrix yaw sign is flipped and do not change sky_motion.",
+  "Step 2: case A pixel 0 is not exactly 0, or case B pixel 7 is not exactly 0.2: I report the four sample weights.",
+  "Step 3: the object scene exceeds 2/12 at a pixel: I report the pixel, both values and the weights and do not widen the bound.",
+  "Step 4: fewer than 64 of the 128 kStable entries are 1, a sky output pixel (x 14 or 15, y 0 to 3) has a zero kVector pair, or the literals command exits 1 with ambiguous maximum: I report the counts and do not tune the scene.",
+  "Step 5: the margin at 1280x720 is below 9 (the command exits 1 after writing the record and printing both lines): I report them and do not commit that record.",
+  "Step 5: the 1280x720 run takes longer than 600 s (a Python loop over pixels).",
+  "Step 5: tools/f17_fixtures.py has no fixture(name, width, height) returning color, depth and motion (ticket 08d not in the base; true in the worktree I was given), or its motion-bars motion is not (24, 8) at every pixel.",
+  "Not a stated stop but I would also stop and report: value < threshold < control_value fails in test_30_rehearsal_record_has_the_six_fields at 128x64, or a test of the ticket needs a value the ticket does not give."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "test_30_hash_matches_the_integers against the stub module, FAILED 4: as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "The commands match the key: test script OK, writer build then ctest f17_30_python, rehearse exit 0.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Not used by the ticket. GPUPostChainParams::nearPlane appears only in a remark on where the engine's 0.05 lives; stage takes near as an argument and the export types 0.05.",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "The form is restated in full under 'Test script and stubs' (FAIL lines, last line OK or FAILED <n>, exit codes).",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "severity": null,
+   "why": "The record is read as JSON: conventions.md R4 says `rehearse` writes `.scratch/f17/rehearsal/<gate id>.json`, and ticket 38 copies `threshold_value` from it. Indent, key order and the final newline change no reader; json writes floats as repr.",
+   "fix": null
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "No tolerance was stated for the remaining literals (box filter, accumulation, far layer, tile maxima). All of them are exact binary fractions that a correct implementation reproduces, so `==` and 1e-12 give the same results; only the test code differs.",
+   "fix": "Test script and stubs: 'A typed literal of a test compares with `==` when the text marks it exact (`exactly`, `==`) and within an absolute 1e-12 otherwise, unless the test states its own tolerance (1/12, 1e-6 pixel, …).'"
+  },
+  {
+   "item": "q4[4]",
+   "defect": false,
+   "severity": null,
+   "why": "A coverage observation, not a missing definition. The counts are stated as recomputed, and the fixer's stdlib model gives them again (`python3 -I twin.py` -> 'stable 121', counts 666/195/33/62/68/436, ambiguous 0). The test asserts at least 64, and ticket 32 compares only stable pixels.",
+   "fix": null
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "test_30_rehearsal_record_has_the_six_fields asserts value < threshold < control_value at 128x64, but no stop said what to do if it fails. The expected numbers themselves are not needed: the test checks relations.",
+   "fix": "Step 5 Stop if: '`value < threshold < control_value` fails in the 128 × 64 test (report the three numbers of that record; do not change the size)'."
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Only the 'tile' value of the stage stub was open. M follows from the stated shape '(H, W + 2M, 3)'; 'far = {…} and background_mask' introduces both together; box_filter is defined for L > 0 and no caller passes a zero vector.",
+   "fix": "Test script and stubs: 'stage a dict with out = a copy of color, `tile` 1 and zero arrays of the stated shapes for the other keys'."
+  },
+  {
+   "item": "q4[7]",
+   "defect": false,
+   "severity": null,
+   "why": "conventions.md R4 states what is checked: the merge subject `<id>: merge <free text> (written, not verified)` and the Co-Authored-By trailer. The subject of an intermediate commit is free.",
+   "fix": null
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_python and the glob come from ticket 02, fixture() from ticket 08d. Their absence from the tree only shows that the base does not hold those tickets yet, and the ticket states both as stops (Step 1, Step 5). The {NPY} argv is conventions.md 'Commands in tickets' plus ticket 02 Helper 2.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Counting duplicates or skipping equal vectors gives different checks: (3,0), (3,0), (2.9999,0) passes under one and raises under the other. Both give no ambiguity on the scene twin (the fixer's model uses the skip rule: ambiguous 0), so the export is the same.",
+   "fix": "Export: 'when the longest candidate ... and another candidate that is not an equal vector differ in squared length by less than 1/1024 (equal vectors are skipped, not taken as the second longest: (3, 0), (3, 0), (2.9999, 0) is ambiguous, `python3 -I -c \"print(9-2.9999**2, 1/1024, 9-2.9999**2 < 1/1024)\"` -> `0.000599990000001327 0.0009765625 True`)'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The mirror's float32 arrays either enter the arithmetic as they are or are cast to float64. The record changes only in its low digits; no test result changes.",
+   "fix": "Contracts: 'Arithmetic is float64: stage, gather and box_filter convert their array inputs with numpy.asarray(a, dtype=numpy.float64) on entry (the float32 arrays of the mirror included; rehearsal_inputs returns those arrays unchanged)'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "One reading runs only the listed cross-checks, the other every function with every non-target name. Correct code passes both, because composite functions reach their targets by forwarding; only the test code differs.",
+   "fix": "Step 2: 'the cross-checks are exactly the ones listed last below (a function that reaches the target through the forwarding of Contracts, such as gather with blur-depth, is a target, not a cross-check)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which gather values count as 'exact' was open. Correct code reproduces every binary-fraction value exactly, so both readings pass it; only the test code differs.",
+   "fix": "Step 2: 'the exact ones, which Contracts marks exactly — case A pixel 0, case B pixel 7, every pixel of case E — with ==, the others within 1e-12'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the record table: 'the string ... --out <DIR> with <DIR> as given'. A normalised or resolved path is not the path as given.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is present. The reader's extra 128x64 stop is now in Step 5 (q4[5]).",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

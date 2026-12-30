@@ -1,0 +1,14 @@
+{
+ "id": "00b",
+ "reader": "orchestrator check after the round cap (r2 fixed 5 blocking, 15 minor)",
+ "date": "2026-12-20",
+ "checks": [
+  "grep finds class Refused(ValueError) in the merged code; the ticket requires except Refused before except (OSError, ValueError) and names the swapped order as the mutant",
+  "the ticket's dry-run loop passes phase=args.phase, and 00b owns tools/f16_gates.py",
+  "the null test reads the FUS-0 entry of thresholds --out, which the stub leaves empty, so the red FAILED 15 holds under R13"
+ ],
+ "open": [
+  "tickets merged before 00b (00a, 02, ...) have no ready record; the status tool of 00b will report them below merged until such records are written"
+ ],
+ "verdict": "pass"
+}

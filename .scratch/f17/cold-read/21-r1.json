@@ -1,0 +1,214 @@
+{
+ "id": "21",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/lens_sampling.h",
+  "tests/f17/test_lens_sampling.cpp",
+  "tests/f17/21.cmake"
+ ],
+ "q2_first_red_test": "Eight doctest cases 'F17 21: ...' in tests/f17/test_lens_sampling.cpp, written against the stub header (samples/offset return (0,0), radius 0, lensViewMatrix copies view). All fail by value: literals of samples, 16-of-64 count (stub gives 64), hexagon literals, matrix literals out[12]/out[13]/out[8], shift literals, +3.856 vertical shift, case 7 out[0]=-0.007602 (stub 0), pentagon (0.087046, 0.015348). Cases 5-7 only fail if their expected shift uses the typed literal p / 12.693859*p and not a call of the stub lensApertureSample (with stub p=(0,0) the expected shift would be 0 and the case would pass).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and the eight tests (red)",
+   "command": "{TESTS} -tc=\"F17 21:*\"",
+   "prints": "[doctest] test cases: 8 | 0 passed | 8 failed (exact spacing: doctest pads the count)"
+  },
+  {
+   "step": "Step 2 — The samples",
+   "command": "{TESTS} -tc=\"F17 21:*\"",
+   "prints": "test cases: 8 | 4 passed | 4 failed (cases 1, 2, 3, 8)"
+  },
+  {
+   "step": "Step 3 — The thin-lens matrix",
+   "command": "{TESTS} -tc=\"F17 21:*\"",
+   "prints": "test cases: 8 | 8 passed | 0 failed"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_21_doctest$\"",
+   "prints": "passes (ticket gives only the doctest line; the ctest command is from conventions)"
+  },
+  {
+   "step": "Build before any run",
+   "command": "tools/f16_build.sh f16-writer (from conventions; ticket does not state a build command)",
+   "prints": "log path"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "the point (0.5, 0.2, −6) lands at its pinhole pixel plus `12.693859 · p` (both components) for samples 0, 1, 7 and 63",
+   "reading_a": "p comes from the typed literals (0.088388,0), (-0.112886,-0.103413)... so the case fails against the stub",
+   "reading_b": "p comes from lensApertureSample in the same run; then against the stub (p=0, shift 0, view copied) cases 5, 6 and the 64-sample half of case 4 PASS, and the red count depends on literal asserts alone"
+  },
+  {
+   "quote": "bladeCount = 3…16 ... bladeCount == 0 (circle)",
+   "reading_a": "bladeCount 1 or 2 is undefined; I do not guard it",
+   "reading_b": "treat 1, 2 and >16 as circle (or clamp) because lensApertureSample must not divide/loop badly; no behaviour or test given"
+  },
+  {
+   "quote": "`pi` = 3.14159265358979323846; angle = 2 pi u2; sin/cos",
+   "reading_a": "compute in float with a float pi constant (the tolerance 2e-6 is tight for radius ~0.92 and float angle error ~5e-7)",
+   "reading_b": "compute the angle and V(k) in double and cast; the ticket does not say which and the Python literals are double"
+  },
+  {
+   "quote": "It includes `renderer/post/post_prelude.h` (for `post_f2`) and `<cmath>`",
+   "reading_a": "write plain std::sqrt/std::floor/std::cos in the header",
+   "reading_b": "use POST_SQRT/POST_FLOOR/POST_FN from the prelude although the header is C++ only; the ticket says `inline`, the prelude defines POST_FN"
+  },
+  {
+   "quote": "Test fixture: Lens: vertical field of view 20°, h = 0.024 m, N = 1.4, s = 3 m",
+   "reading_a": "the test computes f with lensFocalLength from renderer/post/post_settings.h (ticket 04, exists in tree), include not named in Objective/Steps",
+   "reading_b": "the test types f = 0.06805538183541252 as a constant and does not include post_settings.h"
+  },
+  {
+   "quote": "`{TESTS} -tc=\"F17 21:*\"` reports `test cases: 8 | 0 passed | 8 failed`",
+   "reading_a": "match the printed line literally",
+   "reading_b": "doctest pads the number to the width of the registered-case total (the zero-case guard regex is 'test cases: +0 \\\\|'), so the real line has extra spaces and a trailing '| 0 skipped'"
+  },
+  {
+   "quote": "mutant: omit the shear term: sample 63 moves the point by 23.28 px horizontally",
+   "reading_a": "the 23.28 px is the magnitude only; sign not stated",
+   "reading_b": "signed value expected; sign not given (a mutant check by hand needs it)"
+  }
+ ],
+ "q6_not_doing": [
+  "no shader or MSL use of the header, no .metal file, no POST_* needed by a shader",
+  "no redefinition of lensFocalLength or lensCocScalePx (ticket 04)",
+  "no sub-frame accumulation or --post-reference lens:<n> (ticket 09e)",
+  "no ring samples of the gather kernel (ticket 22), no numpy copy (ticket 20)",
+  "no choice of n (ticket 27)",
+  "no change to camera.cpp or the engine projection",
+  "no change to tests/CMakeLists.txt (GLOB of tests/f17/*.cmake picks 21.cmake up)"
+ ],
+ "q7_stops": [
+  "a case passes against the stubs",
+  "a literal differs from the implementation by more than 2e-6 with the formula implemented as written",
+  "the shift case turns green only by changing 12.693859",
+  "red count differs from 8 failed, or step 2 count differs from 4 passed / 4 failed",
+  "a python3 -I one-liner of the ticket prints other numbers than quoted"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key's three files",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (first red case, 8 failed); the condition the reader attaches to cases 5-7 is triaged as q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[5]",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[5]",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "the counts match the key and the steps; the spacing remark is triaged as q5[5]",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "ctest name and command come from conventions.md 'Commands in tickets' / 'Test names and red runs'",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "the build command is a conventions.md placeholder resolution (tools/f16_build.sh f16-writer)",
+   "fix": null
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "no missing symbol reported",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "case 5 with an expected shift built from lensApertureSample (stub p = (0, 0)) and the stub matrix (view copied) passes against the stubs: the red count 8 would be 7 and the test asserts nothing in step 1",
+   "fix": "Step 1 case 5 now states that in cases 5, 6 and 7 the EXPECTED shift uses p typed as the circular literal of Contracts for that index and the radius 12.693859122611588, never a call of lensApertureSample; only the actual position calls the header; the pinhole pixel is P * view. Red now lists why each of the 8 cases fails (case 5: expected shift 12.693859 x 0.088388 px vs the stub's pinhole pixel); step 2 Green says case 5 still fails because of the literal p; Stop if of step 1 names the check; answer key states the condition"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "bladeCount 1, 2 or above 16 unspecified; no test differs, both readings compile",
+   "fix": "Contracts: domain 0 or 3..16, quoting validatePostSettings in src/renderer/post/post_settings.h (`if (l.bladeCount != 0 && (l.bladeCount < 3 || l.bladeCount > 16)) return fail(\"lens.bladeCount\");`); no guard, every non-zero value takes the polygon formula unchanged, no case calls other values"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "float vs double unspecified; both readings pass the 2e-6 tolerance (model: float 5.96e-07 from the literals, double 2.05e-07), so code differs but no test result",
+   "fix": "Contracts 'Precision': float throughout, pi as a float literal, angle expressions written out, with the quoted python3 -I float32 model (struct rounding) and its output `5.96e-07 2.05e-07 0.865179240 0.866035404 16`"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "POST_* vs std:: unspecified; same results either way, and the prelude has no POST_COS/POST_SIN",
+   "fix": "Contracts: plain inline functions calling std::sqrt/std::floor/std::cos/std::sin on float, quoting ticket 05's rule ('A standard-library FUNCTION is always reached through a POST_* macro or spelled metal::<name> in a shared header, never bare') and why it does not apply to this C++-only header"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "whether the test includes post_settings.h was unstated; both readings give the same values within tolerance",
+   "fix": "Projection paragraph: the test includes <doctest/doctest.h>, <cmath>, renderer/post/lens_sampling.h and renderer/post/post_settings.h; f = lensFocalLength(fovY, 0.024f) with fovY = 20.0f * pi / 180.0f, radius lensEffectiveApertureRadius(f, 1.4f, 3.0f); the literal f is not typed"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "doctest pads the counts (totwidth/passwidth/failwidth in doctest.h) and appends '| <n> skipped'; the counts themselves are right",
+   "fix": "Red/Green lines of steps 1-3 now state 'the counts 8 test cases, x passed, y failed' and step 1 Red says the numbers are compared, not the spacing (padding and '| <n> skipped', as ticket 03a states)"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the shear mutant gave only the magnitude 23.28 px",
+   "fix": "JSON mutant of case 4 now '(-23.279923, +9.876538) px, i.e. -25.387718 * p ... (left and down)', with the quoted python3 -I command and output `-23.279922564679282 9.876538043482128 -23.27992256467934 9.876538043482109` added after the sample-63 matrix bullet in Contracts"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "the reader's not-doing list agrees with Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the reader found the key's three stops (green against stubs, literal not reproduced, shift other than 12.693859) plus the step counts",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 6 minor fixed"
+}

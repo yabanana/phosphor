@@ -1,6 +1,7 @@
 #include "options/launch_options.h"
 #include "core/capture_signals.h"
 #include "options/option_table.h"
+#include "options/launch_options_f17.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/reflection_validation.h"
@@ -217,7 +218,7 @@ Read storeCorpusRig(LaunchOptions& out, std::string_view value, std::string& ref
 }
 
 Read storeCaptureSignal(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto id = captureSignalId(value);
+    const auto id = value.starts_with("post-") ? f17CaptureSignalId(value) : captureSignalId(value);
     if (!id) return Read::Rejected;
     out.captureLinearSignal = *id;
     return Read::Ok;
@@ -246,6 +247,87 @@ Read storeImageblock(LaunchOptions& out, std::string_view value, std::string& re
     if (read != Read::Ok || out.debugImageblock % 4 == 0) return read;
     refusal = "--debug-imageblock: expected a multiple of 4 bytes, got " + std::to_string(out.debugImageblock);
     return Read::Rejected;
+}
+
+constexpr Words<bool, 2> kPostChains{{{"explicit", false}, {"fused", true}}};
+
+Read storePostFixture(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto& names = f17::kFixtureNames;
+    const auto it = std::ranges::find(names, value);
+    if (it == names.end()) return Read::Rejected;
+    out.postFixture = static_cast<PostFixture>(it - names.begin());
+    return Read::Ok;
+}
+
+Read storePostReference(LaunchOptions& out, std::string_view value, std::string&) {
+    if (value == "none") {
+        out.postReference = PostReference::None;
+        out.postReferenceSamples = 0;
+        return Read::Ok;
+    }
+    const auto colon = value.find(':');
+    if (colon == value.npos) return Read::Rejected;
+    const auto kind = value.substr(0, colon);
+    const auto samples = readU32(value.substr(colon + 1));
+    if ((kind != "lens" && kind != "shutter") || !samples || *samples < 2 || *samples > 1024) return Read::Rejected;
+    out.postReference = kind == "lens" ? PostReference::Lens : PostReference::Shutter;
+    out.postReferenceSamples = *samples;
+    return Read::Ok;
+}
+
+Read storeFocusScript(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto first = value.find(':');
+    if (first == value.npos) return Read::Rejected;
+    const auto second = value.find(':', first + 1);
+    if (second == value.npos) return Read::Rejected;
+    const auto start = readFloat(value.substr(0, first));
+    const auto end = readFloat(value.substr(first + 1, second - first - 1));
+    const auto frames = readU32(value.substr(second + 1));
+    if (!start || !end || *start <= 0 || *end <= 0 || !frames || *frames < 2 || *frames > 100000)
+        return Read::Rejected;
+    out.lensFocusScriptStart = *start;
+    out.lensFocusScriptEnd = *end;
+    out.lensFocusScriptFrames = *frames;
+    return Read::Ok;
+}
+
+Read storeSensorHeight(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto mm = readFloat(value);
+    if (!mm) return Read::NotNumber;
+    if (*mm <= 0 || *mm > 100) return Read::Rejected;
+    out.postSettings.lens.sensorHeight = *mm / 1000.0f;
+    return Read::Ok;
+}
+
+Read storeBladeCount(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto blades = readU32(value);
+    if (!blades) return Read::NotInteger;
+    if (*blades != 0 && (*blades < 3 || *blades > 16)) return Read::Rejected;
+    out.postSettings.lens.bladeCount = *blades;
+    return Read::Ok;
+}
+
+Read storeBladeRotation(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto degrees = readFloat(value);
+    if (!degrees) return Read::NotNumber;
+    out.postSettings.lens.bladeRotation = *degrees * (3.14159265358979323846f / 180.0f);
+    return Read::Ok;
+}
+
+Read storePostView(LaunchOptions& out, std::string_view value, std::string&) {
+    if (value.starts_with("bloom-level:")) {
+        const auto level = readU32(value.substr(12));
+        if (!level || *level > 7) return Read::Rejected;
+        out.debugPostView = PostDebugView::BloomLevel;
+        out.debugPostViewLevel = *level;
+        return Read::Ok;
+    }
+    const auto& names = f17::kDebugViewNames;
+    const auto it = std::ranges::find(names, value);
+    if (it == names.end() || it - names.begin() == static_cast<int>(PostDebugView::BloomLevel)) return Read::Rejected;
+    out.debugPostView = static_cast<PostDebugView>(it - names.begin());
+    out.debugPostViewLevel = 0;
+    return Read::Ok;
 }
 
 constexpr Option kOptions[] = {
@@ -616,9 +698,9 @@ constexpr Option kOptions[] = {
      path<&LaunchOptions::captureLinearSequence>,
      "--capture-linear-sequence: expected path", Reply::Always},
     {"--capture-linear-signal", "NAME",
-     "signal of the linear capture: hdr (default), indirect-diffuse[-filtered], direct, shadow, shadow-position, shadow-normal, specular[-filtered], ao[-filtered], cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal",
+     "signal of the linear capture: hdr (default), indirect-diffuse[-filtered], direct, shadow, shadow-position, shadow-normal, specular[-filtered], ao[-filtered], cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission, resolve-normal, post-input, post-dof, post-motion-blur, post-bloom, post-coc, post-blur-vector, post-blur-tiles, post-display, post-before-dof, post-before-motion-blur, post-before-bloom or post-before-display",
      storeCaptureSignal,
-     "--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal"},
+     "--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission, resolve-normal, post-input, post-dof, post-motion-blur, post-bloom, post-coc, post-blur-vector, post-blur-tiles, post-display, post-before-dof, post-before-motion-blur, post-before-bloom or post-before-display"},
     {"--export-reference-frame", "N", "frame that --export-reference exports", count<&LaunchOptions::exportReferenceFrame>},
     {"--capture-linear-frame", "N", "frame that --capture-linear writes", count<&LaunchOptions::captureLinearFrame>},
     {"--capture-linear-accumulate", "N", "average the last N frames, ending at --capture-linear-frame",
@@ -858,6 +940,99 @@ constexpr Option kOptions[] = {
      count<&LaunchOptions::captureLinearLevel>},
     {"--export-fog", "DIR", "export the fog volume (needs --fog on and --frames)", path<&LaunchOptions::exportFog>,
      "--export-fog: expected a directory"},
+    // F17 parses and validates requests here. The runtime stages are still in development.
+    {"--post-chain", "explicit|fused", "F17: how the post effects are scheduled (default explicit)",
+     listed<[](LaunchOptions& o) -> auto& { return o.postSettings.fused; }, kPostChains>,
+     "--post-chain: expected ", Reply::Quoted},
+    {"--post-fixture", "none|impulse|edge|focus-chart|motion-bars|gamut-chart|impulse-sweep", "F17: synthetic scene signals replace the scene (default none)",
+     storePostFixture,
+     "--post-fixture: expected none, impulse, edge, focus-chart, motion-bars, gamut-chart or impulse-sweep", Reply::Quoted},
+    {"--post-scene", "<name>", "F17: named scene of bench 2: dof-pane, dof-occluders, mb-object, mb-camera, mb-spin, mb-disocclusion, mb-cut, mb-paused, mb-transparent or grade-rig",
+     known<&LaunchOptions::postScene, f17::postSceneKnown>,
+     "--post-scene: expected a known post scene", Reply::Quoted},
+    {"--post-reference", "VALUE", "F17: none|lens:<n>|shutter:<n> — accumulation reference of n sub-frames per frame, 2 <= n <= 1024 (default none)",
+     storePostReference,
+     "--post-reference: expected none, lens:<n> or shutter:<n> with 2 <= n <= 1024", Reply::Quoted},
+    {"--fov-y", "<deg>", "F17: vertical field of view of the camera, 1 < v < 150 (default 60)",
+     real<&LaunchOptions::fovYDegrees, [](float v) { return v > 1 && v < 150; }>,
+     "--fov-y: expected 1 < v < 150", Reply::Quoted},
+    {"--lens-sensor-height", "<mm>", "F17: sensor height in millimetres, 0 < v <= 100 (default 24)",
+     storeSensorHeight,
+     "--lens-sensor-height: expected 0 < v <= 100", Reply::Quoted},
+    {"--lens-f-number", "<n>", "F17: lens aperture number, 0.5 <= v <= 64 (default 2.8)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.lens.fNumber; }, [](float v) { return v >= 0.5f && v <= 64; }>,
+     "--lens-f-number: expected 0.5 <= v <= 64", Reply::Quoted},
+    {"--lens-focus-distance", "<m>", "F17: focus distance along the view axis in metres, above the focal length (default 3)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.lens.focusDistance; }, [](float v) { return v > 0; }>,
+     "--lens-focus-distance: expected v > 0", Reply::Quoted},
+    {"--lens-focus-script", "<start>:<end>:<frames>", "F17: focus distance in metres moving linearly over frames steps, then held (needs --fixed-timestep and --frames)",
+     storeFocusScript,
+     "--lens-focus-script: expected <start>:<end>:<frames> with start > 0, end > 0 and 2 <= frames <= 100000", Reply::Quoted},
+    {"--lens-blades", "<n>", "F17: aperture blades, 0 = circular or 3 <= n <= 16 (default 0)",
+     storeBladeCount,
+     "--lens-blades: expected 0, or 3 <= v <= 16", Reply::Quoted},
+    {"--lens-blade-rotation", "<deg>", "F17: rotation of the aperture polygon in degrees (default 0)",
+     storeBladeRotation},
+    {"--bloom", "on|off", "F17: bloom (default off)",
+     listed<[](LaunchOptions& o) -> auto& { return o.postSettings.bloom.enabled; }, kOnOff>,
+     "--bloom: expected ", Reply::Quoted},
+    {"--bloom-strength", "<v>", "F17: bloom strength, 0 <= v <= 1 (default 0.04)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.bloom.strength; }, [](float v) { return v >= 0 && v <= 1; }>,
+     "--bloom-strength: expected 0 <= v <= 1", Reply::Quoted},
+    {"--bloom-levels", "<n>", "F17: bloom pyramid levels, 1 <= n <= 8 (default 6)",
+     count<[](LaunchOptions& o) -> auto& { return o.postSettings.bloom.levels; }, 1, 8>,
+     "--bloom-levels: expected 1 <= v <= 8", Reply::Quoted},
+    {"--bloom-dirt", "<file>", "F17: lens dirt texture of the bloom (needs --bloom on; default none)",
+     path<[](LaunchOptions& o) -> auto& { return o.postSettings.bloom.dirtPath; }>,
+     "--bloom-dirt: expected a file path", Reply::Quoted},
+    {"--bloom-dirt-intensity", "<v>", "F17: lens dirt intensity, 0 <= v <= 16 (needs --bloom-dirt; default 0)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.bloom.dirtIntensity; }, [](float v) { return v >= 0 && v <= 16; }>,
+     "--bloom-dirt-intensity: expected 0 <= v <= 16", Reply::Quoted},
+    {"--dof", "on|off", "F17: depth of field (default off)",
+     listed<[](LaunchOptions& o) -> auto& { return o.postSettings.dof.enabled; }, kOnOff>,
+     "--dof: expected ", Reply::Quoted},
+    {"--dof-max-radius", "<px>", "F17: largest circle of confusion radius in output pixels, 1 <= v <= 64 (default 32)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.dof.maxRadiusPx; }, [](float v) { return v >= 1 && v <= 64; }>,
+     "--dof-max-radius: expected 1 <= v <= 64", Reply::Quoted},
+    {"--motion-blur", "on|off", "F17: motion blur (default off)",
+     listed<[](LaunchOptions& o) -> auto& { return o.postSettings.motionBlur.enabled; }, kOnOff>,
+     "--motion-blur: expected ", Reply::Quoted},
+    {"--motion-blur-shutter", "<v>", "F17: shutter as a fraction of the frame time, 0 < v <= 1 (default 0.5)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.motionBlur.shutterFraction; }, [](float v) { return v > 0 && v <= 1; }>,
+     "--motion-blur-shutter: expected 0 < v <= 1", Reply::Quoted},
+    {"--motion-blur-max-radius", "<px>", "F17: half-spread R of the motion blur, output pixels (vector clamped to 2R, tile R), default 32",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.motionBlur.maxRadiusPx; }, [](float v) { return v >= 1 && v <= 64; }>,
+     "--motion-blur-max-radius: expected 1 <= v <= 64", Reply::Quoted},
+    {"--motion-blur-samples", "<n>", "F17: samples along the blur vector, 4 <= n <= 32 (default 12)",
+     count<[](LaunchOptions& o) -> auto& { return o.postSettings.motionBlur.samples; }, 4, 32>,
+     "--motion-blur-samples: expected 4 <= v <= 32", Reply::Quoted},
+    {"--grade-lut", "<file>", "F17: .cube look table of the grade (default none)",
+     path<[](LaunchOptions& o) -> auto& { return o.postSettings.grade.lutPath; }>,
+     "--grade-lut: expected a file path", Reply::Quoted},
+    {"--grade-ev-min", "<stops>", "F17: lowest exposure of the grade in stops about 0.18 (default -12)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.grade.evMin; }, [](float) { return true; }>},
+    {"--grade-ev-max", "<stops>", "F17: highest exposure of the grade in stops about 0.18 (default 12)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.grade.evMax; }, [](float) { return true; }>},
+    {"--chromatic-aberration", "<v>", "F17: chromatic aberration strength, 0 <= v <= 1 (default 0)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.lensEffects.chromaticStrength; }, [](float v) { return v >= 0 && v <= 1; }>,
+     "--chromatic-aberration: expected 0 <= v <= 1", Reply::Quoted},
+    {"--vignette", "<v>", "F17: vignette strength, 0 <= v <= 1 (default 0)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.lensEffects.vignetteStrength; }, [](float v) { return v >= 0 && v <= 1; }>,
+     "--vignette: expected 0 <= v <= 1", Reply::Quoted},
+    {"--grain", "<v>", "F17: film grain strength, 0 <= v <= 1 (default 0)",
+     real<[](LaunchOptions& o) -> auto& { return o.postSettings.lensEffects.grainStrength; }, [](float v) { return v >= 0 && v <= 1; }>,
+     "--grain: expected 0 <= v <= 1", Reply::Quoted},
+    {"--grain-seed", "<n>", "F17: film grain seed (default 0)",
+     count<[](LaunchOptions& o) -> auto& { return o.postSettings.lensEffects.grainSeed; }>},
+    {"--debug-post-view", "VALUE", "F17: none|coc|dof-near|dof-far|blur-vector|blur-tiles|bloom-level:<n> — show an intermediate of the chain (default none)",
+     storePostView,
+     "--debug-post-view: expected none, coc, dof-near, dof-far, blur-vector, blur-tiles or bloom-level:<n> with n <= 7", Reply::Quoted},
+    {"--debug-post-corrupt", "<name>", "F17: negative control: one named corruption of a stage that must be on (closed list of f17::corrupt)",
+     known<&LaunchOptions::debugPostCorrupt, [](std::string_view name) { return f17::corrupt::findCorruption(name) != nullptr; }>,
+     "--debug-post-corrupt: expected a known corruption name", Reply::Quoted},
+    {"--debug-display-headroom", "<h>", "F17: force the display headroom the tone map receives, 1 <= h <= 16 (needs --output edr or auto)",
+     real<&LaunchOptions::debugDisplayHeadroom, [](float v) { return v >= 1 && v <= 16; }>,
+     "--debug-display-headroom: expected 1 <= v <= 16", Reply::Quoted},
 };
 
 static_assert([] {
@@ -923,7 +1098,11 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {
     // Read before the implications: a path that was asked for is refused, never overridden.
     const bool forwardRequested = isGiven(given, "--render-path") && !o.visibility;
     const bool indexedRequested = isGiven(given, "--geometry-path") && o.geometryPath == GeometryPath::Indexed;
-    const char* const forPost = postUser(o, given);
+    o.fovYGiven = isGiven(given, "--fov-y");
+    o.lensFocusGiven = isGiven(given, "--lens-focus-distance");
+    applyF17Implications(o);
+    const char* forPost = postUser(o, given);
+    if (!forPost && o.post) forPost = "--post";
     o.post = forPost != nullptr;
     o.noPipelineArchive |= o.debugShaderLog;
     o.gpuCapture |= o.gpuCaptureFrame.has_value() || o.gpuCaptureOverMs > 0;
@@ -1333,7 +1512,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     }
     std::string broken = applyImplications(out, given);
     if (broken.empty()) broken = brokenRule(out, given);
-    if (broken.empty()) return true;
+    if (broken.empty()) return validateF17Options(out, error);
     error = std::move(broken);
     return false;
 }

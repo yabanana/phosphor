@@ -34,7 +34,16 @@ TEST_CASE("RF 72: every capture signal has one row, and an unknown name has none
         {18, "guide-material", false, false, true},
         {19, "guide-emission", false, false, true},
         {20, "resolve-normal", false, false, true},
+        {21, "post-input", false, false, true},
+        {22, "post-dof", false, false, true},
+        {23, "post-motion-blur", false, false, true},
+        {24, "post-bloom", false, false, true},
+        {25, "post-coc", false, false, true},
+        {26, "post-blur-vector", false, false, true},
+        {27, "post-blur-tiles", false, false, true},
+        {28, "post-display", false, false, true},
     };
+    CHECK(std::size(rows) == CAPTURE_SIGNALS.size());
     for (const Row& row : rows) {
         CAPTURE(row.id);
         REQUIRE(row.id < CAPTURE_SIGNALS.size());

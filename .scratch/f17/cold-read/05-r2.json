@@ -1,0 +1,322 @@
+{
+ "id": "05",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/renderer/post/post_prelude.h",
+  "src/renderer/post/post_common_math.h",
+  "shaders/post_common.metal",
+  "tests/f17/test_post_common_math.cpp",
+  "tests/f17/05.cmake"
+ ],
+ "q2_first_red_test": "F17 05: luminance weighs each channel by its Rec. 709 weight (written with the other four cases in tests/f17/test_post_common_math.cpp, against the stubs). It fails by value: the stub postLuminance returns 0.0f, expected 1.0 / 0.2126 / 0.7152 / 0.0722, tolerance kLumTol 9.5367431640625e-07. The other four cases fail too (stubs: preExpose returns radiance, outputToRender returns the pixel, postIsNaN false, macros return their first argument), so the red line is 5 | 0 passed | 5 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — red",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 05:*\"",
+   "prints": "build succeeds; line begins '[doctest] test cases: 5 | 0 passed | 5 failed |' (a skipped count may follow)"
+  },
+  {
+   "step": "Step 2 — green",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 05:*\" (after rebuilding with tools/f16_build.sh f16-writer; the ticket does not say to rebuild in Step 2, only the Green line)",
+   "prints": "test cases: 5 | 5 passed | 0 failed"
+  },
+  {
+   "step": "Step 3 — Metal side",
+   "command": "tools/f16_build.sh f16-writer ; ctest --test-dir build/f16-writer -R \"^f17_05_msl_post_common$\" ; bash tools/syntax_check_macos.sh build/f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 05:*\"",
+   "prints": "build ok; ctest f17_05_msl_post_common passed; syntax check exit 0; 5 | 5 passed | 0 failed"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_05_doctest$\" and -R \"^f17_05_msl_post_common$\"; {SYNTAX}",
+   "prints": "both pass, syntax exit 0 (the ctest commands are derived from conventions.md, not written in the ticket)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Include guard of the two new headers: the ticket never says `#pragma once` (every existing shared header has it; I would add it)",
+  "Which standard headers post_prelude.h itself includes: <cmath> and <bit> appear only as parenthetical spelling notes ('<cmath>', '<bit>, C++20'), and whether they sit inside #ifndef __METAL_VERSION__ is not stated; <metal_stdlib> for the MSL branch comes only from gpu_types.h",
+  "Where the POST_* macros and POST_FN are placed relative to `namespace phosphor {` in post_prelude.h: the namespace rule says 'after its includes and its macros', but the prelude's C++ structs/operators go in the namespace while the MSL typedefs also go in it — whether the prelude itself closes the namespace and post_common_math.h reopens it is implied, not stated",
+  "No ticket line says whether postLuminance/postPreExpose/postOutputToRender carry PHOSPHOR_FP_STRICT, yet the prelude must include fp_strict.h (which nothing in this ticket uses); an unused include"
+ ],
+ "q4b_from_blockers": [
+  "f17_add_doctest(<id> <source>) — ticket 02 (found in tests/CMakeLists.txt of the tree, so actually present)",
+  "f17_add_msl(<id> <stem> <file>) — ticket 02 (present in the tree as well)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "It includes `renderer/gpu_types.h` (for `u32` on both sides) and `renderer/fp_strict.h`, and defines nothing those headers own.",
+   "reading_a": "include fp_strict.h although no function of this ticket is marked PHOSPHOR_FP_STRICT (unused include; the 'unless a ticket says 0 ULP' rule says tolerance tests need no strict pragma)",
+   "reading_b": "the four functions should be PHOSPHOR_FP_STRICT, so that C++ and MSL results agree; the ticket's POST_FN spelling gives no place for it"
+  },
+  {
+   "quote": "the seven macros ... `POST_MAX(a, b)` ... (the list) and the test case 5 name 'the seven POST_ float macros' while the case lists eight expressions",
+   "reading_a": "case 5 must check eight call sites (MAX, MIN, CLAMP twice, FLOOR, LOG2, EXP2, SQRT) = seven macros: fine",
+   "reading_b": "doubt about the count only: the red run expects the case to fail as one test case, and a first failing CHECK does not stop doctest (CHECK, not REQUIRE), consistent with 5 failed"
+  },
+  {
+   "quote": "`POST_MAX(a, b)` → `(a)` ... `POST_FLOOR(x)`, `POST_LOG2(x)`, `POST_EXP2(x)`, `POST_SQRT(x)` → `(x)`",
+   "reading_a": "stub macros expand to the first argument in parentheses in both branches, e.g. `#define POST_MAX(a, b) (a)`",
+   "reading_b": "the ticket says `POST_MIN(a, b)` → `(a)` for MIN too, so POST_MIN(3.0f, 2.0f) stub gives 3, expected 2 (fails, OK); but unused macro arguments may later produce -Wunused warnings in MSL if left; irrelevant to step 1 (C++ only)"
+  },
+  {
+   "quote": "`inline` in C++ ... `static inline __attribute__((unused))` in MSL",
+   "reading_a": "POST_FN in C++ is plain `inline`, so a function defined in a header in namespace phosphor needs no `static`",
+   "reading_b": "the cull_math.h anchor uses `static` in MSL only too; fine, but the test file and probe both include post_common_math.h so the C++ side must stay ODR-safe: inline is enough"
+  },
+  {
+   "quote": "the red run ... `[doctest] test cases: 5 | 0 passed | 5 failed |` (doctest may append a skipped count)",
+   "reading_a": "with -tc filter doctest prints a large nonzero skipped count after '5 failed |': the ticket's 'begins' wording covers it",
+   "reading_b": "I cannot check the exact text without a build; the zero-case guard regex 'test cases: +0 \\|' in f17_add_doctest does not collide with it"
+  },
+  {
+   "quote": "`F17 05:*`  vs the doctest case names 'F17 05: luminance weighs ...'",
+   "reading_a": "the doctest TEST_CASE string is 'F17 05: luminance weighs each channel by its Rec. 709 weight' (prefix + exact name from the JSON)",
+   "reading_b": "the Step 1 text lists case names without the prefix and says to prefix them; the JSON test ids already contain it — consistent, but the Step-1 case 3 title text 'output pixel centre maps into render coordinates' is the same: no conflict found"
+  },
+  {
+   "quote": "Tolerance / python commands",
+   "reading_a": "reran all three python3 -I commands: outputs match the ticket verbatim (lum tol 9.5367431640625e-07 err 7.2479e-09; green mutant [1.036, 0.2126, 0.7512, 0.0722]; pre tol 0.000244140625 err 0.0; out tol 9.5367431640625e-07 err 0.0; mac tol 7.62939453125e-06; no+0.5 / p+0.5s / swap vectors; NaN table; 0x7f800000 0x7fffffff)",
+   "reading_b": "the python models float32 rounding step by step, but the C++ build may contract a*x+b*y+c*z into FMAs (clang default -ffp-contract=on on arm64) and the ticket does not mark postLuminance PHOSPHOR_FP_STRICT; error then differs from the modelled 7.2e-9 but stays far below 9.5e-7, so the tolerance holds"
+  },
+  {
+   "quote": "mutant: change the green weight from 0.7152 to 0.7512",
+   "reading_a": "caught: (0,1,0) gives 0.7512 vs 0.7152 (diff 0.036 >> kLumTol) and (1,1,1) 1.036",
+   "reading_b": "no doubt"
+  },
+  {
+   "quote": "mutant: multiply only x and y in postPreExpose",
+   "reading_a": "caught: z stays 4e6 vs 400 (kPreTol 2.4e-4)",
+   "reading_b": "note the stub of Step 1 for preExpose (returns radiance) is the 'no scaling' mutant, also caught"
+  },
+  {
+   "quote": "mutant: omit the + 0.5 / p+0.5*s / swap",
+   "reading_a": "caught by pixel (3,1) at (0.5,0.25): 1.5,0.25 / 3.25,1.125 / 0.875,0.75 vs 1.75,0.375; all differences >> kOutTol; verified by rerun",
+   "reading_b": "the ticket's JSON says 'maps to (1.5, 0.25)' for the omitted 0.5, the python prints (1.5, 0.25) for pixel (3,1): consistent"
+  },
+  {
+   "quote": "mutant: >= 0x7f800000 / dropping the sign mask",
+   "reading_a": "caught: +inf true, and -inf (0xff800000 > 0x7f800000) true; verified by the python table",
+   "reading_b": "dropping the mask leaves -NaN true, so the mask-less mutant is only caught through -infinity, as the ticket says"
+  },
+  {
+   "quote": "mutant: std::fmin for POST_MAX / std::trunc for POST_FLOOR",
+   "reading_a": "caught: POST_MAX(2,3) = 2 vs 3, POST_FLOOR(-1.5) = -1 vs -2, with kMacroTol 7.6e-6",
+   "reading_b": "the same case also checks the MSL spelling? No: the doctest sees only the C++ column; the MSL column is checked only by the probe, and the probe has no value check (it compiles but out[1] is never compared), so a wrong MSL spelling that still compiles (e.g. metal::min for POST_MAX) is not caught by any test in this ticket"
+  },
+  {
+   "quote": "f17_05_msl_post_common mutant: u32 constants outside namespace phosphor",
+   "reading_a": "Metal compile fails with 'unknown type name u32' because under __METAL_VERSION__ u32 exists only inside namespace phosphor; the host build fails too (types.h declares u32 in namespace phosphor, confirmed). Note the host failure is a build break of phosphor_tests, not a red test",
+   "reading_b": "the 'delete typedef float3 post_f3;' mutant: the typedefs are inside namespace phosphor in MSL per the namespace rule, but the ticket quotes the line without the namespace; the probe fails naming post_f3 as stated"
+  },
+  {
+   "quote": "red run: '5 | 0 passed | 5 failed' and 'every stub macro returns its first argument, which differs from each expected value'",
+   "reading_a": "case 5 fails (POST_MAX(2,3) stub 2 vs 3, etc.) and case 4 fails (stub false vs NaN true), cases 1-3 fail by value: 5 failed holds",
+   "reading_b": "with the stub macros POST_CLAMP(-1,0,1) -> -1 (expected 0) and POST_CLAMP(5,0,1) -> 5 (expected 1) differ, but POST_MIN(3.0f, 2.0f) stub gives 3 (expected 2), POST_LOG2(8) gives 8 (expected 3): all differ — no accidental pass; however POST_FLOOR/SQRT etc. of the 'first argument' coincide with nothing expected, fine"
+  },
+  {
+   "quote": "tests/CMakeLists.txt line 112 / CMakeLists.txt line 48 (PHOSPHOR_WARNINGS with -Wno-unused-parameter)",
+   "reading_a": "verified true at both lines; but the stub macros `(a)` leave `b`, `lo`, `hi` unused only in macros, which never warn",
+   "reading_b": "-Wpedantic is on in PHOSPHOR_WARNINGS: `post_f2{0, 0}` with int literals into float members is a constant narrowing that is exactly representable, accepted; no warning expected"
+  }
+ ],
+ "q6_not_doing": [
+  "no operator==, unary minus, division, compound assignment or scalar-on-the-left +/- on post_f2/3/4",
+  "no second copy of a function for one language; no using-directive above an include",
+  "no pipeline request, no pass, no edit of shaders/post.metal or any other existing shader",
+  "no effect maths; no use of the probe kernel in the frame",
+  "no tolerance larger than the stated ones and no expected value computed by calling the function under test",
+  "no writing of the add_test for the MSL probe by hand (use f17_add_msl)",
+  "no roadmap ticks, no GPU run, no commit beyond what the runner does"
+ ],
+ "q7_stops": [
+  "the C++ vector structs need an operator beyond the listed ones",
+  "the red line reports other than 5 cases or other than 5 failed, or the build fails",
+  "a case passes only by comparing the function with itself or with a tolerance larger than stated",
+  "the Metal compiler rejects u32, post_f3, a POST_* macro or as_type<uint> as spelled (report message and line)",
+  "any mutant of the JSON block does not turn its test red"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the five files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the luminance case fails by value against the stub; red 5 of 5",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 2 Green did not say to rebuild before running {TESTS}; the other commands match the key",
+   "fix": "Step 2 Green: 'after tools/f16_build.sh f16-writer, {TESTS} -tc=\"F17 05:*\" reports 5 cases, 5 passed, 0 failed'"
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "#pragma once was not stated (the reader would add it, as every shared header has it)",
+   "fix": "prelude and post_common_math.h layouts both start with #pragma once"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "<bit> and <cmath> appeared only as spelling notes, with no placement",
+   "fix": "prelude layout: #include <bit> and #include <cmath> in the #else (C++) branch of the macro block; <metal_stdlib> comes through gpu_types.h in MSL"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "how the namespaces open and close across the two headers was implied only",
+   "fix": "prelude: macros before, then its own namespace phosphor { typedefs | structs and operators } closed on the last line; post_common_math.h includes only the prelude and opens and closes its own namespace"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "fp_strict.h was included with no user and no reason",
+   "fix": "prelude layout states why it stays (a later header that marks a function PHOSPHOR_FP_STRICT gets the macro through the prelude; fp_strict.h refuses a second definition with #error); the four functions are stated not PHOSPHOR_FP_STRICT"
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_doctest is defined by blocked_by ticket 02 and present in tests/CMakeLists.txt",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_msl is defined by blocked_by ticket 02 and present in tests/CMakeLists.txt",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same root as q4[3]: whether the functions are strict was open; the tests pass under both readings",
+   "fix": "Contracts: 'None is PHOSPHOR_FP_STRICT: the cases compare within a tolerance, not 0 ULP'"
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "the reader resolved it: eight checks over seven macros (POST_CLAMP twice), CHECK not REQUIRE; Step 1 now also states the 25 CHECKs",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "stub macros are C++-only in Step 1 (the MSL file arrives in Step 3 after the stubs are gone); macros never warn about unused arguments",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "both readings agree: inline is enough in C++",
+   "fix": null
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the quoted red prefix was not the literal doctest text: doctest v2.5.3 pads each count to the width of the assertions line (25 CHECKs, width 2), so the line begins '[doctest] test cases:  5 | 0 passed |  5 failed |'; the counts were right",
+   "fix": "Step 1 Red and Step 2 Green quote the padded lines, modelled from ConsoleReporter::test_run_end by a quoted python3 -I command, and say the counts are what is judged"
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "consistent, as the reader found",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "host FMA contraction of postLuminance was not addressed; the tolerance holds either way",
+   "fix": "Contracts: inputs are 0 and 1, so every product is exact and a fused multiply-add rounds the same sums; the float32 errors of Step 1 hold with or without contraction"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "no doubt",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "no doubt",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "no doubt; verified by the reader's rerun",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "no doubt; the -infinity case catches the mask-less mutant, as the ticket says",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "nothing checked the MSL column of the POST_* macros: a spelling that still compiles (metal::min for POST_MAX, or an unqualified max) passed the doctests and the probe",
+   "fix": "the probe now holds nine static_asserts comparing each stringized MSL expansion with the contract text (postProbeSpelledAs); value static_asserts are impossible (xcrun metal: 'non-constexpr function max cannot be used in a constant expression'); verified on a scratch copy with the probe text extracted from the ticket: exit 0 with the contract spellings, static_assert \"POST_MAX\" fails for metal::min((a), (b)) and for max((a), (b)); the JSON probe mutant is now the metal::min one"
+  },
+  {
+   "item": "q5[12]",
+   "defect": false,
+   "severity": null,
+   "why": "the reader confirms both mutants; the namespace rule places the typedefs inside namespace phosphor",
+   "fix": null
+  },
+  {
+   "item": "q5[13]",
+   "defect": false,
+   "severity": null,
+   "why": "no accidental pass against the stubs, as the reader found",
+   "fix": null
+  },
+  {
+   "item": "q5[14]",
+   "defect": false,
+   "severity": null,
+   "why": "verified true; brace initialisation with exactly representable int literals is not narrowing (clang++ -std=c++20 -Wall -Wextra -Wpedantic -fsyntax-only on a scratch copy: no warning)",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "includes the key's stops; Step 3 Stop if now also names a failed spelling static_assert",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking (macro spelling unchecked), 8 minor fixed"
+}

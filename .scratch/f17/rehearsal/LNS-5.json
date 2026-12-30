@@ -1,0 +1,8 @@
+{
+ "command": "{NPY} tools/f17_reference_lens.py rehearse --out .scratch/f17/rehearsal",
+ "control_value": 742399,
+ "gate": "LNS-5",
+ "noise": 0,
+ "threshold": 0,
+ "value": 0
+}

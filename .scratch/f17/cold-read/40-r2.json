@@ -1,0 +1,247 @@
+{
+ "id": "40",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/f17_reference_grade.py",
+  "tools/test_f17_reference_grade.py",
+  "tests/f17/40.cmake",
+  ".scratch/f17/rehearsal/GRD-1.json",
+  ".scratch/f17/rehearsal/GRD-2.json",
+  ".scratch/f17/rehearsal/GRD-3.json",
+  ".scratch/f17/rehearsal/GRD-4.json",
+  ".scratch/f17/rehearsal/GRD-5.json"
+ ],
+ "q2_first_red_test": "test_40_shape_and_unshape_literals (first in the JSON block and in file order): shape of 0.18 must be 0.5 (0.36 -> 0.5416666666666666 ...), unshape of 0..1 -> 4.39453125e-05 ... 737.28, floor_of(-4)=0.01125, ceil_of(4)=2.88. Against the step-1 stubs shape returns numpy.zeros(shape(x)) (0.0 where 0.5 is expected) and floor_of/ceil_of return 0.0, so the assertion fails by value after the type/shape assertion passes. All eleven tests fail the same way (assertion, no BROKEN), run ends FAILED 11.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stubs and tests (Red)",
+   "command": "{NPY} tools/test_f17_reference_grade.py   (= uv run --offline --no-project --with numpy python -I /abs/tools/test_f17_reference_grade.py)",
+   "prints": "eleven FAIL lines, no BROKEN line, last line FAILED 11; first line 'FAIL test_40_shape_and_unshape_literals:' with 0.0 where 0.5 is expected; exit 1"
+  },
+  {
+   "step": "Step 2 - Shaper, table and cube files (Green)",
+   "command": "{NPY} tools/test_f17_reference_grade.py",
+   "prints": "FAILED 3, no BROKEN line (display_model_literals, metrics_on_typed_arrays, record_fields_and_threshold_rule remain)"
+  },
+  {
+   "step": "Step 3 - Display model, metrics, records (Green)",
+   "command": "{NPY} tools/test_f17_reference_grade.py",
+   "prints": "OK (11 tests), no BROKEN line, exit 0"
+  },
+  {
+   "step": "Step 4 - Command line (Green)",
+   "command": "{NPY} tools/f17_reference_grade.py literals ; {NPY} tools/f17_reference_grade.py write-cube --kind identity --size 2 --out {OUT}/identity2.cube ; ctest -R f17_40_python (via the build; not run by me)",
+   "prints": "one JSON object with the ten keys (47 pairs), exit 0; the cube file of twelve lines TITLE \"identity 2\", LUT_3D_SIZE 2, DOMAIN_MIN 0 0 0, DOMAIN_MAX 1 1 1, 0 0 0, 1 0 0, 0 1 0, 1 1 0, 0 0 1, 1 0 1, 0 1 1, 1 1 1; ctest f17_40_python passes. Exact ctest command line for the step is not stated (I would use ctest --test-dir build/f17 -R f17_40_python; the build folder is not named)"
+  },
+  {
+   "step": "Step 5 - Rehearse the five gates (Green)",
+   "command": "{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0 and exactly 10 lines: CLASS negative/below-floor/above-ceiling/inside (136800 1245600 482400 100800, I recomputed them from tools/f17_fixtures.py: they match), five lines '<gate> value .. control .. noise .. threshold .. margin ..' GRD-1..GRD-5, the 'GRD-2 trilinear <t> threshold <T> separated <yes|no>' line; no MARGIN line; five JSON records written. The measured numbers of the gate lines are not stated (open: until the run)."
+  },
+  {
+   "step": "Done when 1 / 2",
+   "command": "{NPY} tools/test_f17_reference_grade.py ; ctest f17_40_python ; the rehearse command",
+   "prints": "OK (11 tests); rehearse exit 0, ten lines, no MARGIN line"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Step 1: every function of Contracts as a stub that returns a well-shaped value ... `lut_sample(lut, u)` returns numpy.zeros(numpy.shape(u)) and `grade(image, lut)` numpy.zeros(numpy.shape(image))",
+   "reading_a": "the stubs have exactly the two-argument signatures written there, so the tests that call lut_sample(lut, u, mutant=...), grade(Y, lut, ev_min, ev_max, storage='exact') or lut_position(u, n, mutant) raise TypeError on the stub: BROKEN, red run not FAILED 11 (stop condition fires)",
+   "reading_b": "the stubs carry the full signatures of Contracts (ev_min, ev_max, storage, mutant, precision defaults) and ignore the extra arguments, so the red run fails by assertion. I would take b, but the ticket never says it; it should state that the stub signatures are those of Contracts"
+  },
+  {
+   "quote": "`command` in every record is the literal string `{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal`.",
+   "reading_a": "the JSON holds the placeholder text {NPY} unresolved, byte for byte",
+   "reading_b": "the JSON holds the resolved interpreter line (uv run --offline --no-project --with numpy python -I ...), the command that really ran. R4 says only 'command'; nothing says which ticket 49 / the gate copy expects"
+  },
+  {
+   "quote": "`load_cube` is an independent Python transcription of the grammar of ticket 41 (`parseCubeLut`, its rules 0-6 in their order of checks) ... splits a line into tokens at runs of spaces and tabs only",
+   "reading_a": "a line is a table line when its first character is a digit, '+', '-' or '.', otherwise a keyword line (cube_lut.h: `numeric`), a LUT_3D_SIZE line needs exactly two tokens, TITLE takes any arguments; I get all of this from cube_lut.h, not from the ticket",
+   "reading_b": "the ticket does not say how a line is classified as keyword or table line, what happens with extra tokens on LUT_3D_SIZE, nor that TITLE is not validated; a transcription from the ticket text alone would guess (e.g. classify by `float()` of the first token, or treat `e5 1 2` as a table line instead of 'unknown keyword e5')"
+  },
+  {
+   "quote": "`cube: line <n>: LUT_3D_SIZE expects one integer in [2,\\n 65]` and `cube: line 6: a table line\\n expects three finite numbers` (hard-wrapped inside backticks)",
+   "reading_a": "the message is the single-line string of cube_lut.h ('... in [2, 65]', '... a table line expects three finite numbers'); the wrap is only Markdown layout",
+   "reading_b": "the wrapped text, with the newline and indentation, is the message the test must contain; copying the quote literally from the file would give a message that never matches"
+  },
+  {
+   "quote": "Step 2 Stop if: a mutant changes a result when `mutant=None` (compare `grade(Y, look_lut(33))` with and without `mutant=None` in a scratch run",
+   "reading_a": "the two calls are identical (None is the default), so the comparison proves nothing; I would instead compare the default call against a copy of the module with every mutant branch deleted, or against the closed-form literals",
+   "reading_b": "compare grade(..., mutant=None) against the result of a call where the keyword is omitted entirely, i.e. check that a mutant parameter present but None takes the main path; literally a no-op comparison"
+  },
+  {
+   "quote": "remove the clamp of the input to [lo, hi] in shape: the graded value of -1 is nan instead of 4.39453125e-05",
+   "reading_a": "the mutant yields nan: log2 of a negative gives nan, np.clip keeps nan, and the stated result holds",
+   "reading_b": "lut_sample then does int64 conversion/indexing of nan (floor(nan).astype(int64) is 0 on arm64 but INT_MIN on x86, which makes lut[...] raise IndexError), so the mutant may fail the test by exception (BROKEN) instead of by value; the mutant still fails, but the sentence 'is nan' depends on how lut_cell converts nan"
+  },
+  {
+   "quote": "`apply IN.pfm OUT.pfm --lut FILE [--ev-min A] [--ev-max B] [--mutant NAME] [--storage exact|half]`",
+   "reading_a": "defaults are the Python defaults (ev -12/12, storage half, no mutant), the input float32 pfm is cast to float64, the output goes through write_pfm (float32)",
+   "reading_b": "the defaults, the accepted mutant names and the precision ('double' vs 'single') of apply are not stated; the 'apply' result is never tested in any step, so no done command checks it"
+  },
+  {
+   "quote": "GRD-4: `count(S_a, S_b)` with `S = dev grade(X, L17)` computed twice",
+   "reading_a": "the model is deterministic, so value is always 0 and the rehearsal only checks that the control (lut-shift) differs, which any change of the table does; the gate threshold 0 pixels is by definition",
+   "reading_b": "the two computations are meant to differ in something (e.g. one through the SDR path, one through the EDR path in the device model); the text says they are the same computation, but then the rehearsal says nothing about the device gate"
+  }
+ ],
+ "q6_not_doing": [
+  "no lens operators, operator chain or LNS rehearsal (ticket 40b); no f17_reference_lens.py",
+  "no C++ code, no shaders, no change to cube_lut.h or to the engine parser; load_cube is Python only and does not apply cubeLutEngineSize",
+  "no domain mapping in load_cube beyond the 'cube: domain must be 0..1' refusal",
+  "no re-implementation of any fixture: gamut-chart comes from tools/f17_fixtures.py fixture()",
+  "no edit of f12_reference.py (read_pfm / write_pfm are imported), of post.metal or of any other tool",
+  "no thresholds typed into any ticket or gate object (ticket 49); no values in the records before step 5 runs",
+  "no GRD-6 (device timing), no hardware trilinear model beyond the mutant and the informative line, no other tone curve than the ACES fit",
+  "no change of the margin rule, the fixture or the table when a MARGIN line appears; no ticking of the roadmap, no docs/perf-log.md edit",
+  "no build, ctest or GPU run in this cold read"
+ ],
+ "q7_stops": [
+  "{NPY} cannot import numpy",
+  "the red run prints a BROKEN line or ends with a traceback instead of FAILED 11 (a test raises on a stub)",
+  "f17_add_python is unknown to CMake (it exists in tests/CMakeLists.txt today, so only if the merge is missing)",
+  "step 2: a BROKEN line, or a mutant changes a result when mutant=None",
+  "step 3: srgb8 of 0, 0.18, 0.5, 1 does not give 0, 118, 188, 255 (report input and both codes)",
+  "step 4: tools/f12_reference.py has no read_pfm or write_pfm",
+  "step 5: a MARGIN <gate> line is printed; a CLASS count below 64 (report the four counts); tools/f17_fixtures.py has no fixture returning a dict with 'color' of shape (720, 1280, 3) for gamut-chart",
+  "any literal of Contracts that my implementation does not reproduce within 1e-12 (report the input and both values)"
+ ],
+ "checks": {
+  "numbers_rerun": "Every quoted command that I could run (python3 and uv/numpy ones: shape/unshape, log10 mutant, exponent clamp, identity grade, positions/coords/lut-shift, 2-per-axis tetra/blend/table_lookup, trilinear, look_lut, half, display model, metrics, records, the cube/half overflow line, the GRD-5 sign note, the 47 pair count, the 10 output lines, the 0.75/0.375/0.1875 stops, the four CLASS counts of the gamut-chart) prints exactly the quoted values.",
+  "merged_code": "The ten messages of load_cube match the strings of src/renderer/post/cube_lut.h and ticket 41's table; the BOM/CR/space-tab/size-token/float32-finite rules match; the order 'missing LUT_3D_SIZE' then inverted domain then table line errors matches startTable; cubeLutHalf saturation at 65520 matches 'a magnitude of 65520 or more'. f17_add_python(<id> <kind> <script>) matches tests/CMakeLists.txt; fixture() returns color (720,1280,3) float32; read_pfm/write_pfm and acesFit anchors exist; the tone_map formula matches postMap.",
+  "mutants": "All eleven named mutants change the quoted value as stated; the nan one depends on the nan-to-int conversion (see q5).",
+  "red_run": "With well-shaped stubs the red run fails by assertion with count 11 provided the stubs keep the full signatures (see q5 first entry)."
+ },
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the eight files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (first red test, by value, FAILED 11); its condition on full stub signatures is q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 1 Red and the key",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 2 Green (FAILED 3, the three named tests)",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 3 Green",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ctest command line of Step 4 was not written out; conventions.md 'Commands in tickets' defines its form",
+   "fix": "Step 4 Green and Done when 1 now quote `ctest --test-dir build/f16-writer -R \"^f17_40_python$\"`"
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 5; the gate numbers are open: by rule M1 until the run",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Done when and the key",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Step 1 listed lut_sample(lut, u) and grade(image, lut): a writer following it literally gets TypeError (BROKEN) from tests passing mutant, ev_min or storage, so the red is not FAILED 11",
+   "fix": "Step 1 now states that every stub has the full Contracts signature and lists all of them (shape, unshape, lut_position, lut_sample, grade, rel, codes, record, count_record, main(argv=None), ...); Red lists the call forms the tests use and why each of the eleven fails on a stub value; FAILED 11 rechecked test by test; key updated"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "record command: placeholder vs resolved line ambiguous; tickets 20 and 30 say the five characters {NPY}",
+   "fix": "added: `{NPY}` written as these five characters, braces included, never the resolved interpreter line (the placeholder form of tickets 20 and 30)"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the line classification, the token count of LUT_3D_SIZE and the TITLE rule lived only in cube_lut.h; a transcription from the ticket alone (e.g. float() of the first token) refuses different files than ticket 41",
+   "fix": "Cube files: new paragraph 'Line classes and keyword rules' from parseCubeLut: table line iff first char of first token is 0-9, +, - or .; keyword check order; TITLE not validated; LUT_3D_SIZE exactly two tokens, extra/missing/bad token give the LUT_3D_SIZE message; DOMAIN_* three numbers; table line three numbers; lines beyond N^3 counted"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "messages hard-wrapped inside backticks; a careful writer reads the Markdown span as one line, but a literal copy would not match",
+   "fix": "all ten load_cube messages, the two write_cube messages and the two refusal-test messages moved into ```text blocks, one unbroken line each, copied from cube_lut.h (grep of 'cube:')"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the Step 2 stop compared two identical calls (None is the default), so it could never fire",
+   "fix": "replaced: each of lut-shift, axis-swap, grade-abs must change grade(Y, look_lut(33)) on the stated Y (verified with a stdlib emulation of the look and the tetrahedral sample: axis-swap entry (16,0,0) vs (0,0,16) differs, lut-shift moves the shaped 1 and 4); trilinear is covered by the sampling test; leaks into the default path are caught by the literal tests; key stop updated"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the no-clamp mutant gives nan, whose int64 conversion in lut_cell is platform-dependent (FAIL or BROKEN); the mutant fails either way, but the stated value was not deterministic",
+   "fix": "mutant replaced by 'abs(x) in place of the clamp': graded value of -1 is 0.9999999999999993 instead of 4.39453125e-05; a second wrong implementation (ignoring ev_min/ev_max) gives 0.005 and 4 instead of 0.01125 and 2.88; command and output quoted in the identity-grade literal"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "apply defaults, mutant names and precision were not stated; apply is untested here",
+   "fix": "apply: input cast to float64, grade(image, load_cube(FILE), A, B, storage, NAME) with precision 'double', defaults of grade, NAME in lut-shift/axis-swap/trilinear/grade-abs, output through write_pfm; 'no step of this ticket tests apply' stated"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "GRD-4 value is 0 by construction; the ticket did not say whether that was intended nor what the gate then tests",
+   "fix": "paragraph after the rehearsal output: intended; the rehearsal establishes control_value > 0 (count metric sees lut-shift), threshold 0 by definition; the device gate (ticket 48 evaluate_edr_linear) counts SDR vs EDR graded-capture differences; key bullet added"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key's stops (the Step 2 stop now reads 'a named mutant not wired'); the 1e-12 literal stop is implied by the tests",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 2 blocking, 7 minor fixed"
+}

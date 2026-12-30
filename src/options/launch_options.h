@@ -2,7 +2,9 @@
 
 #include "core/oit_order.h"
 #include "core/types.h"
+#include "renderer/f17_names.h"
 #include "renderer/gpu_types.h"
+#include "renderer/post/post_settings.h"
 #include "renderer/render_modes.h"
 #include "testbench/million_instances_params.h"
 
@@ -324,6 +326,24 @@ struct LaunchOptions {
     u32                   captureLinearLevel = 0;                       // --capture-linear-level N (with --capture-linear-signal opaque-pyramid)
     bool                  debugTransmissionRoute = true;                // --debug-transmission-route on|off
     // F16 options (ticket 03) end
+    // F17 options (ticket 03a) begin
+    // Parsing and refusals only (options/launch_options_f17.h); the behaviour behind each field belongs to its first user's ticket.
+    PostSettings  postSettings;                         // every effect setting, the two file paths included (ticket 04)
+    PostFixture   postFixture = PostFixture::None;      // --post-fixture
+    std::string   postScene;                            // --post-scene <name>, empty = none (bench of ticket 08c)
+    PostReference postReference = PostReference::None;  // --post-reference none|lens:<n>|shutter:<n>
+    u32           postReferenceSamples = 0;             // the <n> of --post-reference (0 with none)
+    float         fovYDegrees = 60.0f;                  // --fov-y (applied to the camera by ticket 07b)
+    bool          fovYGiven = false;
+    bool          lensFocusGiven = false;               // --lens-focus-distance was given
+    u32           lensFocusScriptFrames = 0;            // --lens-focus-script <start>:<end>:<frames>; 0 = no script
+    float         lensFocusScriptStart = 0.0f;          // metres
+    float         lensFocusScriptEnd = 0.0f;            // metres
+    PostDebugView debugPostView = PostDebugView::None;  // --debug-post-view
+    u32           debugPostViewLevel = 0;               // the <n> of bloom-level:<n>
+    std::string   debugPostCorrupt;                     // --debug-post-corrupt <name>, empty = none; always a name of f17::corrupt
+    float         debugDisplayHeadroom = 0.0f;          // --debug-display-headroom <h>; 0 = not forced (applied by ticket 07b)
+    // F17 options (ticket 03a) end
 
     [[nodiscard]] bool benchmark() const { return frames > 0; }
 };

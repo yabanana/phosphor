@@ -1,0 +1,249 @@
+{
+ "id": "09c",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/launch_args_check/launch_args_check.cpp",
+  "tools/launch_args_check/expect_exit.cmake",
+  "tests/f17/09c.cmake",
+  "tools/testdata/launch_args/accepted.json",
+  "tools/testdata/launch_args/refused.json",
+  "tools/testdata/launch_args/malformed.json"
+ ],
+ "q2_first_red_test": "Step 1 stub: the three fixtures, expect_exit.cmake, 09c.cmake with the 8 ctest entries and a stub main that prints nothing and returns 0. All eight f17_09c_* entries fail: six PASS_REGULAR_EXPRESSION entries find no output, the two expect_exit entries end with 'exit 0, expected 1' / 'exit 0, expected 2'. First one I would look at: f17_09c_accepts (no 'ACCEPT bench-one' line).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — fixtures, registration, stub",
+   "command": "ctest --test-dir build/f16-writer -R f17_09c",
+   "prints": "8 tests failed (no per-test command named for the build itself; tools/f16_build.sh f16-writer from conventions.md is implied but the ticket does not state it)"
+  },
+  {
+   "step": "Step 2 — the tool",
+   "command": "ctest --test-dir build/f16-writer -R f17_09c",
+   "prints": "100% tests passed, 8 tests"
+  },
+  {
+   "step": "Step 2 — the tool",
+   "command": "build/f16-writer/tests/launch_args_check tools/testdata/launch_args/accepted.json",
+   "prints": "ACCEPT bench-one / ACCEPT empty / NOTE repeated: --frames occurs 2 times / ACCEPT repeated / launch args: 3 entries, 0 refused; exit 0"
+  },
+  {
+   "step": "Step 3 — the limit in the usage text",
+   "command": "build/f16-writer/tests/launch_args_check (no argument)",
+   "prints": "exit 2, output contains 'without the program name'. No ctest entry and no exact command (stdout or stderr, which stream, is not stated for this check)."
+  },
+  {
+   "step": "Done when",
+   "command": "build/f16-writer/tests/launch_args_check tools/testdata/launch_args/refused.json",
+   "prints": "exit 1, four REFUSED lines, ACCEPT still-checked, 'launch args: 5 entries, 4 refused'"
+  }
+ ],
+ "q4_missing_symbols": [
+  "The f17 glob in tests/CMakeLists.txt that includes tests/f17/*.cmake was not found by me in the part I read (only the helper functions f17_add_doctest/f17_add_python are visible); I assume it exists from ticket 02, since tests/f17/02.cmake exists.",
+  "The exact output directory build/f16-writer/tests/ for a target defined in tests/f17/09c.cmake: no RUNTIME_OUTPUT_DIRECTORY is set anywhere I read; the ticket asserts it, I could not verify it."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "mutant: print the error string of the previous entry: the line reads 'REFUSED no-value: unknown option --no-such-option'",
+   "reading_a": "The tool keeps the error in a variable declared outside the loop and the parser does not overwrite it. That cannot happen: the parser sets error on every refusal (\"--frames requires a value\"), so any normal implementation prints the right text; the mutant is not reachable by a plausible code change. The stated red output cannot be produced without deliberately printing a cached string.",
+   "reading_b": "The mutant is a deliberately artificial one (print a saved copy of the last message). Then the test does fail, but it does not test 'clears the error string' of the Behaviour paragraph: no named test or mutant covers the clearing (the parser only writes error on failure, never clears it, so a successful entry after a refused one would stay with a stale string if the tool printed it)."
+  },
+  {
+   "quote": "f17_09c_refuses_unknown_option / mutant 'pass the entry's tokens as argv without a program name'",
+   "reading_a": "The mutant makes every entry's first token the program name, so unknown, no-value and capture-without-frames are all ACCEPTED and several tests fail together, not only refuses_unknown_option.",
+   "reading_b": "Only the unknown entry is affected. In fact ['--frames'] and ['--capture-linear','x.pfm'] also lose their first token, so f17_09c_refuses_missing_value, f17_09c_refuses_cross_option_rule and accepts (bench-one loses '--bench', 'ACCEPT bench-one' still prints) are hit too: the mutant is not specific to the named test."
+  },
+  {
+   "quote": "f17_09c_refuses_cross_option_rule: PASS_REGULAR_EXPRESSION \"REFUSED capture-without-frames: .*\\nACCEPT still-checked\\nlaunch args: 5 entries, 4 refused\"",
+   "reading_a": "The message of the capture-without-frames entry is 'Linear capture requires --render-path visibility and --frames' (final check, line 1486 of launch_options.cpp).",
+   "reading_b": "An earlier check of the parser may fire first for ['--capture-linear','x.pfm'] (several checks precede it in the same file), so the message could differ; the regex '.*' hides that and the test no longer proves the rule 'a linear capture needs --frames' named in the Objective. I did not verify that no earlier rule fires."
+  },
+  {
+   "quote": "for an entry in which a token that starts with `--` occurs more than once it prints `NOTE <id>: <token> occurs <n> times`",
+   "reading_a": "Count every argv token that starts with '--', including a token that is the value of the previous option (e.g. ['--report','--x']).",
+   "reading_b": "Count only option positions, skipping values the parser consumes. The tool cannot know that without duplicating the parser, so reading_a is probable; not stated."
+  },
+  {
+   "quote": "one line on standard error `launch_args_check: <file name>: entry <index>: <what>`",
+   "reading_a": "<file name> is the argument as given (path).",
+   "reading_b": "<file name> is the basename. Also: for a file that is not JSON, or has no array 'entries', there is no entry, so what is <index>? Probably the form without 'entry <index>', not stated."
+  },
+  {
+   "quote": "a usage error: ... (also: not exactly one argument)",
+   "reading_a": "Print the usage text (with 'without the program name') on stderr, exit 2.",
+   "reading_b": "Step 3 says 'its output contains' and the stream is not named; the contract line about malformed input says 'nothing on standard output'. Does the missing-argument usage also keep stdout empty? Also an unreadable/missing file: is it a usage error (exit 2)? Not stated."
+  },
+  {
+   "quote": "Step 1 Green: 'after step 2' / Red 'the ready script records a red only when the build succeeds'",
+   "reading_a": "The stub must compile warning-free under PHOSPHOR_WARNINGS (-Wall -Wextra -Wpedantic); with -Wno-unused-parameter this is fine.",
+   "reading_b": "The stub needs to include or link nothing from json.hpp; but target_link_libraries(phosphor_core tinygltf) is in the ticket anyway. Not a problem, only a note that the stub's build is not tested against the JSON include path until step 2."
+  },
+  {
+   "quote": "expect_exit.cmake: ends with message(FATAL_ERROR \"exit ${code}, expected ${EXPECT}\") unless code equals EXPECT as a number",
+   "reading_a": "Use if(code EQUAL EXPECT) / if(NOT ...). A crash gives a string such as 'Segmentation fault', and EQUAL on a non-number is false: FATAL_ERROR is reached.",
+   "reading_b": "Use STREQUAL: then code '1' and EXPECT '01' differ; harmless. Mutant coverage: no mutant checks the crash case or missing -DTOOL/-DFILE/-DEXPECT; only the two exit values are tested."
+  },
+  {
+   "quote": "f17_09c_malformed_file_exits_two mutant: print the usage message and return 0",
+   "reading_a": "The test fails with 'exit 0, expected 2'. True.",
+   "reading_b": "The same mutant also changes the text on stderr, so f17_09c_malformed_file_is_usage_error (which looks for 'entry 0: argv must be an array of strings') fails too; two tests are red, not one. Also no test covers a non-JSON file, a missing 'entries', a missing/non-string id, or 'not exactly one argument' (only the bad-argv case is tested), although the Contract promises exit 2 for all of them."
+  }
+ ],
+ "q6_not_doing": [
+  "I do not edit the top-level CMakeLists.txt (the three statements go in tests/f17/09c.cmake).",
+  "I do not change launch_options.cpp/.h or testbench.*; no rule for stray tokens (H8).",
+  "I do not judge or refuse repeated options: NOTE only, exit status unchanged.",
+  "I do not write the producers of the JSON files (09a, 09b, 00b) or add a doctest/Python test for the tool.",
+  "I do not use f17_add_doctest/f17_add_python (the ticket says the tool needs its own add_test)."
+ ],
+ "q7_stops": [
+  "Step 1: the build does not create the target launch_args_check (the glob of ticket 02 does not include 09c.cmake).",
+  "Step 2: an entry of accepted.json is refused, or an entry of refused.json other than still-checked is accepted (print the tool's output).",
+  "Step 3: the parser no longer skips a stray token.",
+  "Step 1 red: fewer than eight entries fail, or the build fails (red is not recorded).",
+  "The capture-without-frames message is not the one in the Contracts (an earlier rule fires first)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The six files match the key's 'six files of owns'.",
+   "fix": "After the q5[8] fix owns has seven files (not_json.json added); the key now says seven."
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "First red test f17_09c_accepts matches the key.",
+   "fix": "Red count updated to ten with the added tests."
+  },
+  {
+   "item": "q3[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 1 named no build command; conventions.md 'Commands in tickets' resolves it (tools/f16_build.sh f16-writer), but the ticket did not say so.",
+   "fix": "Steps 1-3 now name 'tools/f16_build.sh f16-writer' and 'ctest --test-dir build/f16-writer -R f17_09c' with the exact ctest summary lines ('0% tests passed, 10 tests failed out of 10' / '100% tests passed, 0 tests failed out of 10')."
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key (now ten entries after the fixes).",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches step 2 Green (five lines, exit 0).",
+   "fix": "The NOTE line is now quoted literally in step 2 Green."
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 3 had no exact command; the stream was stated in step 3 Do ('the usage text the tool prints on standard error').",
+   "fix": "Step 3 Green: python3 -I -c \"import subprocess as s;r=s.run(['build/f16-writer/tests/launch_args_check'],capture_output=True,text=True);print(r.returncode,len(r.stdout),'without the program name' in r.stderr)\" prints '2 0 True'; Done when repeats it."
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Done when.",
+   "fix": "Counts now 'five REFUSED lines' and 'launch args: 6 entries, 5 refused' after the silent entry."
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "The glob exists: tests/CMakeLists.txt has 'file(GLOB F17_TEST_REGISTRATIONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/f17/*.cmake)', from blocked_by ticket 02 (merged).",
+   "fix": "Build paragraph now quotes the glob line."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Placeholder resolved by conventions.md 'Commands in tickets': {ARGS} = build/f16-writer/tests/launch_args_check. grep -n OUTPUT_DIRECTORY CMakeLists.txt tests/CMakeLists.txt finds nothing, so CMake's default (binary dir of the including tests/ scope) applies.",
+   "fix": "Build paragraph now states the resolved value and why the binary lands in <build folder>/tests."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The named mutant of f17_09c_refuses_missing_value was unreachable: the parser writes error on that refusal, so a stale string never shows; 'clears the error string' had no test. Verified a real silent path: launch_options.cpp '--debug-material-module' branch 'if (!needString(v) || (v != \"exact\" && v != \"fast\" && v != \"exact-all\")) return false;' writes no error, and parseLaunchOptions never clears error.",
+   "fix": "refuses_missing_value mutant replaced by 'argc = number of tokens (program name not counted): prints ACCEPT no-value'. New entry 'silent' ['--debug-material-module','bogus'] after 'unknown' in refused.json, new test f17_09c_refuses_without_message (regex 'REFUSED silent: no message from the parser\\n', mutant: one error string before the loop, prints the 'unknown' message). Behaviour defines argc, a new error string per entry, and the empty-message line."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "The named mutant does fail its test ('ACCEPT unknown'); a mutant may also fail other tests (method requires the named test to fail, not exclusivity). Checked: bench-one stays accepted under it (the parser skips '--bench', then the stray '1').",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'.*' hid which rule refused. Verified no earlier post-loop rule fires for ['--capture-linear','x.pfm']: the checks reading captureLinear before the target rule need denoisedFixture set, both captures set, captureLinearAccumulate>0 or captureLinearSignal in 6..11 (default 0, launch_options.h).",
+   "fix": "Contracts state the check with its grep; the table regex now matches the full message 'Linear capture requires --render-path visibility and --frames'; step 2 Stop if covers a different message."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Two counting readings give different NOTE lines for an option whose value starts with '--'; no test distinguishes them.",
+   "fix": "Contracts: counting rule chosen — every '--' token counted as a whole string wherever it stands, values included."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The single stderr form 'entry <index>: <what>' cannot be written for file-level errors (no entry); the writer would have to stop and ask. <file name> was ambiguous.",
+   "fix": "Contracts: exact texts for cannot open / not JSON / no array \"entries\" / entry <index>: id must be a string / entry <index>: argv must be an array of strings; <file> = argument as given; <index> 0-based; whole file checked before any output; first problem only."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Stream already stated (step 3 Do: 'prints on standard error'), but an unopenable file and more than one argument were unspecified.",
+   "fix": "Contracts: 'cannot open' is a usage error (exit 2); not exactly one argument = usage text on stderr, nothing on stdout, exit 2; step 3 Do repeats it."
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "severity": null,
+   "why": "No conflict: the stub builds with PHOSPHOR_WARNINGS; the JSON include is used only from step 2.",
+   "fix": "Step 1 Do notes unnamed parameters for the warning flags."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "'unless code equals EXPECT as a number' excludes STREQUAL.",
+   "fix": "The literal 'if(NOT code EQUAL EXPECT)' is now written."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "A mutant failing two tests is allowed; but no test covered a non-JSON file, so a tool letting the parse exception escape passed every test.",
+   "fix": "New fixture not_json.json (owned) and test f17_09c_not_json_exits_two through expect_exit.cmake (mutant: uncaught parse exception, exit is a text not 2). Argument count is covered by the step-3 command; missing 'entries' and bad 'id' stay without a ctest (stated texts only)."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope and Contracts.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found all three stops of the key.",
+   "fix": "Step 1 and step 2 Stop if extended (fewer than ten entries; 'silent' refused with a message; capture message differs) and the key updated."
+  }
+ ],
+ "verdict": "fail: 2 blocking, 6 minor fixed"
+}

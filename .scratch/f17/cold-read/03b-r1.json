@@ -1,0 +1,220 @@
+{
+ "id": "03b",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/diagnostics/bench_report.h",
+  "src/diagnostics/bench_report.cpp",
+  "src/diagnostics/f17_report_state.h",
+  "tests/f17/03b.cmake",
+  "tests/f17/test_f17_report.cpp",
+  "tests/test_f16_options.cpp",
+  "tests/test_f16_report.cpp",
+  "tests/test_bench_report.cpp"
+ ],
+ "q2_first_red_test": "tests/f17/test_f17_report.cpp, six cases 'F17 03b: ...', written after the stubs (PostReport, BenchReport::post, empty fillF17ReportState; schema still 13, no postToJson). Case 1 fails on 13 == 14; cases 2-4 and 6 fail because the key 'post' is never emitted (json at() throws, counted as failed by doctest); case 5 passes its first half but REQUIRE of the key after fill fails.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stubs and tests (red)",
+   "command": "{TESTS} -tc=\"F17 03b:*\"",
+   "prints": "test cases: 6 | 0 passed | 6 failed"
+  },
+  {
+   "step": "Step 2 - Schema 14 and the five pins (red)",
+   "command": "{TESTS} -tc=\"F16 03*\" and {TESTS} -tc=\"F15 bench report*\"",
+   "prints": "failed assertions on == 13 (no count stated)"
+  },
+  {
+   "step": "Step 2 - green",
+   "command": "{TESTS} -tc=\"F16 03*\" ; {TESTS} -tc=\"F15 bench report*\"",
+   "prints": "0 failed"
+  },
+  {
+   "step": "Step 3 - The object and the fill function",
+   "command": "{TESTS} -tc=\"F17 03b:*\" ; {TESTS} ; {SYNTAX}",
+   "prints": "6 passed; whole run 0 failed; syntax exit 0"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_03b_doctest$\"",
+   "prints": "passed (no explicit printed line stated for ctest)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "No merged-code mismatch found for the 03a/04 symbols used (f17FixtureName/f17ReferenceName/f17DebugViewName/f17FocusDistanceAtFrame(const LaunchOptions&, u64), PostDebugView::BloomLevel, o.postSettings.*, o.postFixture/postScene/postReference/postReferenceSamples/fovYDegrees/debugPostView/debugPostViewLevel/debugPostCorrupt, f17_add_doctest all exist as the ticket states).",
+  "The #include list of src/diagnostics/f17_report_state.h is not stated: launch_options_f17.h is today included only by launch_options.cpp, so the header must include core/launch_options_f17.h (and diagnostics/bench_report.h); f16_report_state.h is the unstated model.",
+  "The ticket never names the exact member names read in section D: LensEffectSettings is chromaticStrength/vignetteStrength/grainStrength/grainSeed, MotionBlurSettings.shutterFraction and .enabled, BloomSettings.strength; the report fields are named differently (chromaticAberration, motionBlurShutter), so the mapping has to be read from post_settings.h."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "the test parses the JSON ... `float` values through `std::to_string(v)` (six decimals; ... tolerance of 1e-4)",
+   "reading_a": "the comparison tolerance applies to every float check, incl. blade_rotation_degrees (30 -> 30*pi/180*180/pi in float), sensor_height_mm 0.036f*1000",
+   "reading_b": "exact comparison for values like 0.04 / 2.8 that print with six decimals; unclear which helper (doctest Approx vs abs diff) the test uses"
+  },
+  {
+   "quote": "Case 4: argv ... --post-fixture edge ... --post-chain fused ... and A second argv in case 4",
+   "reading_a": "two separate argvs inside one TEST_CASE, each with its own parse/report",
+   "reading_b": "the second argv extends the first; case 6 and case 5 argv are not stated at all (empty argv? the case-4 argv?)"
+  },
+  {
+   "quote": "`debugView` = `f17DebugViewName(o.debugPostView)`, with `\":\" + std::to_string(o.debugPostViewLevel)` appended when the view is `BloomLevel`",
+   "reading_a": "name for BloomLevel is 'bloom-level' (kDebugViewNames) so result 'bloom-level:2' - consistent with case 4",
+   "reading_b": "worth stating: f17DebugViewName returns const char*, so the concatenation must go through std::string first"
+  },
+  {
+   "quote": "references: case 4 does not use --post-reference",
+   "reading_a": "reference / reference_samples never receive a non-default value in any case; the mutants 'referenceSamples from passes' or 'reference always none' would survive",
+   "reading_b": "a seventh argv with --post-reference lens:4 --fixed-timestep --frames 8 --warmup 0 was intended"
+  },
+  {
+   "quote": "`BENCH_REPORT_SCHEMA_VERSION` becomes 14 (anchor)",
+   "reading_a": "change only the number",
+   "reading_b": "also update the trailing comment (// 13: F16 ...) to mention 14: F17 post"
+  },
+  {
+   "quote": "Red: ... `{TESTS} -tc=\"F16 03*\"` and `{TESTS} -tc=\"F15 bench report*\"` report failed assertions on `== 13`",
+   "reading_a": "no failing count stated; 'F16 03*' also matches other F16 03 cases (keys, accept table) that must stay green",
+   "reading_b": "only the pinned cases are expected red"
+  },
+  {
+   "quote": "the whole `{TESTS}` run -> 0 failed",
+   "reading_a": "all existing cases pass on the writer build",
+   "reading_b": "a pre-existing red case elsewhere (not caused here) is a stop condition"
+  },
+  {
+   "quote": "Mutant: drop the key pre_exposed from postToJson / case 2 'key set ... typed as literal lists'",
+   "reading_a": "the per-object top-level key set is compared exactly, so the mutant fails",
+   "reading_b": "the 'post' row lists bloom, dof, ... as keys: whether nested objects' key sets are compared by five separate literal lists is implied only"
+  }
+ ],
+ "q6_not_doing": [
+  "Calling fillF17ReportState from src/app/engine.cpp or filling the six runtime fields (ticket 07b)",
+  "Editing tools/f16_battery/03.json or the F16 gate 03-REPORT jq (ticket 94)",
+  "Touching rendering.post or the nested 'post' key in bench_report.cpp",
+  "Renaming the three F16/F15 test cases or editing tests/test_launch_options.cpp",
+  "Adding lutEnabled/lutSize or any new key to the post object",
+  "Editing tests/CMakeLists.txt (the GLOB picks up 03b.cmake)"
+ ],
+ "q7_stops": [
+  "An argv of case 4 is refused by parseLaunchOptions (checked against merged 03a: both look accepted; --post-scene dof-pane needs --bench 2, --lens-focus-script needs --fixed-timestep and --frames)",
+  "A case of the F17 03b filter passes against the stubs",
+  "After the five edits another existing case still fails on the schema number (sixth pin)",
+  "A case of tests/test_launch_options.cpp comparing report text fails after postToJson",
+  "A need for a new key in the post object (report, do not add)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The eight files equal the ticket's owns list and the answer key.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: 'F17 03b: the report schema is 14' fails by value (13 == 14); the other five fail at the REQUIRE on the key post.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 1 red (6 | 0 passed | 6 failed) matches the ticket, but doctest pads the counts (doctest.h setw(totwidth/passwidth/failwidth)) and appends '| <k> skipped'; Step 2 red and green stated no counts.",
+   "fix": "Step 1 Red: added 'the numbers of doctest's summary line are compared, not its spacing ... appends | <k> skipped'. Step 2 Red: 'test cases: 34 | 32 passed | 2 failed' and 'test cases: 1 | 0 passed | 1 failed'; Green: '34 | 34 passed | 0 failed' and '1 | 1 passed | 0 failed', with the python3 -I count command (prints '34 1') and the rg of '== 13)'."
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found every 03a/04 symbol in the merged code.",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The include list of f17_report_state.h was not stated; launch_options_f17.h is included only by src/core/launch_options.cpp and two F17 tests (grep), so a writer modelling f16_report_state.h would miss it (compile error, then fixed).",
+   "fix": "Section D: 'The header starts #pragma once and includes exactly, in this order: \"core/launch_options.h\", \"core/launch_options_f17.h\", \"core/types.h\", \"diagnostics/bench_report.h\", <string>'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Member names were defined in blocker 04 (post_settings.h) but the report-field-to-member mapping differs in name (chromaticStrength, vignetteStrength, grainStrength, shutterFraction, enabled).",
+   "fix": "Section D lists 'field <- member' for every PostSettings read: bloomRequested <- bloom.enabled, motionBlurShutter <- motionBlur.shutterFraction, chromaticAberration <- lensEffects.chromaticStrength, vignette <- lensEffects.vignetteStrength, grain <- lensEffects.grainStrength, etc. (checked in src/renderer/post/post_settings.h)."
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "severity": null,
+   "why": "The ticket says 'the tests parse the JSON and compare numbers with a tolerance of 1e-4', which excludes exact comparison; absolute or doctest Approx(...).epsilon(1e-4) give the same results for the stated values and mutants (integers are written by jsonNum and compare exactly either way).",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'A second argv in case 4' did not say it is a separate parse; the argv of cases 5 and 6 was not stated.",
+   "fix": "'Case 4 holds three argvs, each parsed on its own into its own LaunchOptions and its own BenchReport (... --post-scene with the first argv's --post-fixture edge is refused)'; cases 5 and 6 fill 'with the options of the empty argv'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "f17DebugViewName returns const char*, so the literal concatenation does not compile as written; one correct reading exists.",
+   "fix": "Section D: 'write std::string(f17DebugViewName(o.debugPostView)) + \":\" + std::to_string(o.debugPostViewLevel)' (PostDebugView::BloomLevel, name \"bloom-level\")."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "No case gave --post-reference a non-default value, so the mutants 'reference always none' and 'referenceSamples from passes / not copied' survive all six cases.",
+   "fix": "Case 4 third argv: '--post-reference lens:4 --fixed-timestep --warmup 0 --frames 8 -> reference \"lens\", reference_samples 4' (the same argv is accepted by merged 03a case 'reference lens', tests/f17/test_f17_options.cpp:138). Case 4 still fails against the stubs (first REQUIRE on post), its named mutant (sensor_height_mm 0.036) still fails it, and both reference mutants now fail it."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The trailing comment of BENCH_REPORT_SCHEMA_VERSION (// 13: F16 ...) was not addressed; no test effect.",
+   "fix": "Section A: 'its trailing comment gains a new head: // 14: F17 `post` object (13: F16 ... followed by the rest of today's comment unchanged'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Same gap as q3: 'F16 03*' matches 34 cases, of which only two are expected red; not stated.",
+   "fix": "Step 2 Red names the two red cases with their failed-assertion counts and says the other 32 stay green (see q3)."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "A failing case outside this ticket in the whole {TESTS} run had no stated handling.",
+   "fix": "Step 3 Stop if: 'or the whole {TESTS} run has a failing case outside the three filters of this ticket (report its name and message; do not edit a file outside owns)'."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by case 2: 'the key set of post and of each of its five objects equals the row of table C, typed in the test as literal lists'.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "All six items agree with Out of scope and sections A-D.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found the key's three stops (case 4 argv refused, sixth pin, report-text comparison failing).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 8 minor fixed"
+}

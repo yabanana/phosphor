@@ -1,0 +1,10 @@
+{
+ "id": "05",
+ "reader": "orchestrator check after the round cap (method.md section 6; cold-read r2 found 1 blocking, fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the text static_assert of the probe, copied from the ticket with one macro, compiles with `xcrun metal -std=metal4.0 -fsyntax-only` when POST_MAX expands to metal::max((a), (b)) (rc 0)",
+  "with POST_MAX spelled metal::min((a), (b)) it stops with: error: static_assert failed due to requirement 'postProbeSpelledAs(\"metal::min((a), (b))\", \"metal::max((a), (b))\")' \"POST_MAX\" (rc 1)"
+ ],
+ "verdict": "pass"
+}

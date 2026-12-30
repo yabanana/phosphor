@@ -1,0 +1,13 @@
+{
+ "id": "41",
+ "reader": "orchestrator check after the round cap (r2: 6 blocking, 3 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the emulation's num refuses non-finite input with math.isfinite before struct.pack('<f'), so 1e400 is refused as by the C++ contract",
+  "the derived texts kTabs, kSize65, kSizePlus, kSize02, kLower, kDupMin, kDupMax and two half ties are in the ticket, each with its named mutant; the counts stay 15 cases under R14"
+ ],
+ "open": [
+  "inf or nan after the first token and the order 'unknown or LUT_1D_SIZE before duplicate' are untested on purpose (reasons in 41-r2.json)"
+ ],
+ "verdict": "pass"
+}

@@ -1,0 +1,10 @@
+{
+ "id": "00a",
+ "reader": "orchestrator check after the round cap (method.md section 6; cold-read r2 found 1 blocking, fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the ticket now tells tools/test_phase_brief.py to insert Path(__file__).resolve().parent into sys.path before its imports (the r2 blocking item)",
+  "the pinned audit argv ['snapshot','--phase','zz','--slot','R','--ticket','06','--phase-worktree','R','--main-checkout','R','--out','F1'] parsed by the current parser of tools/f16_writer_audit.py gives Namespace(verb='snapshot', slot='R', ticket='06', phase_worktree='R', main_checkout='R', out='F1', other_slot=None): no 'phase' attribute, so the red run fails by value as the ticket states"
+ ],
+ "verdict": "pass"
+}

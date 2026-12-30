@@ -1,0 +1,316 @@
+{
+ "id": "03a",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/f17_names.h (create)",
+  "src/core/launch_options_f17.h (create)",
+  "src/core/launch_options.h (modify: two includes after #include \"renderer/gpu_types.h\"; the F17 field block after `// F16 options (ticket 03) end`; the F17 help lines after the line ending `cannot use RT.`)",
+  "src/core/launch_options.cpp (modify: the F17 include, hooks 1, 2, 3 and 4 only)",
+  "tests/f17/test_f17_names.cpp (create)",
+  "tests/f17/test_f17_options.cpp (create)",
+  "tests/f17/03a.cmake (create; the folder tests/f17/ does not exist in my tree: it comes with ticket 02)"
+ ],
+ "q2_first_red_test": "I write the whole Step 1 set at once (13 cases), but the first case that fails by value is `F17 03a: capture signals 21-28 by name and id` in tests/f17/test_f17_names.cpp: the Step 1 stub of f17CaptureSignalId returns std::nullopt, so `f17CaptureSignalId(name) == id` is false for all 8 names and for the 4 post-before words (278/279/280/284), and `REQUIRE(f17CaptureSignalName(id) != nullptr)` fails on the stub's nullptr before any string is built (no dereference). `F17 03a: pass names ...` is written first but does NOT fail (it is data) and neither does `defaults mean no effect`; the ticket expects exactly these two to be green in the red run (13 cases | 2 passed | 11 failed).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests (red)",
+   "command": "{TESTS} -tc=\"F17 03a:*\"  (the command that BUILDS phosphor_tests is not stated: the ticket says only 'the build succeeds')",
+   "prints": "test cases: 13 | 2 passed | 11 failed (passed: `pass names ...` and `defaults mean no effect`)"
+  },
+  {
+   "step": "Step 2 — Lookup functions",
+   "command": "{TESTS} -tc=\"F17 03a:*\"",
+   "prints": "test cases: 13 | 5 passed | 8 failed (newly green: capture signals, the signal before, fixture/reference/debug-view/scene words)"
+  },
+  {
+   "step": "Step 3 — The option parser and its two hooks",
+   "command": "{TESTS} -tc=\"F17 03a:*\" and {TESTS} -tc=\"F16 03*\"",
+   "prints": "test cases: 13 | 9 passed | 4 failed (newly green: accepted and stored, refused with the option name, corruption names, focus script; still red: implication, the two refusal cases, help); the F16 run reports 0 failed"
+  },
+  {
+   "step": "Step 4 — Implications and help",
+   "command": "{TESTS} -tc=\"F17 03a:*\"; the stop-if anchor check is {PY} tools/phase_plan.py lint --anchors",
+   "prints": "test cases: 13 | 11 passed | 2 failed (the two refusal cases of section E)"
+  },
+  {
+   "step": "Step 5 — Refusals",
+   "command": "{TESTS} -tc=\"F17 03a:*\"; then the whole {TESTS}; then {SYNTAX}",
+   "prints": "test cases: 13 | 13 passed | 0 failed; the whole run 0 failed; {SYNTAX} exits 0 (no printed text stated for it)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_03a_doctest (the ctest command line, build folder and -R pattern are not stated; I would use ctest --test-dir <writer build> -R \"^f17_03a_\" by analogy with ticket 02), the whole {TESTS}, {SYNTAX}",
+   "prints": "f17_03a_doctest passes (13 cases, 0 failed), the whole {TESTS} reports 0 failed, {SYNTAX} exits 0. No exact printed line is given for the ctest or {SYNTAX}."
+  }
+ ],
+ "q4_missing_symbols": [
+  "src/renderer/post/post_settings.h does not exist in my tree (ticket 04): PostSettings and its members lens.{sensorHeight,fNumber,focusDistance,bladeCount,bladeRotation}, bloom.{enabled,strength,levels,dirtPath,dirtIntensity}, dof.{enabled,maxRadiusPx}, motionBlur.{enabled,shutterFraction,maxRadiusPx,samples}, grade.{lutPath,evMin,evMax}, lensEffects.{chromaticStrength,vignetteStrength,grainStrength,grainSeed}, fused, plus anyEffect, lensFocalLength, validatePostSettings. I take the names from ticket 04's table, not from a file I can open.",
+  "f17_add_doctest (ticket 02) and the folder tests/f17/ do not exist in my tree; tests/CMakeLists.txt has only the F16 glob block. I cannot register or build tests/f17/03a.cmake until ticket 02 is in.",
+  "The command that builds phosphor_tests (cmake --build of which folder / which target) is not stated anywhere I may read; {TESTS} is only the binary. 'The build succeeds' in Step 1 has no command.",
+  "No helper to parse a COMPONENT of a composite value. The F17ArgReader gives only value / count / number, and each of them consumes a whole next argv entry. The value of --post-reference (lens:<n>, shutter:<n>), --lens-focus-script (<start>:<end>:<frames>) and --debug-post-view (bloom-level:<n>) must be split and each piece converted. parseU32 of launch_options.cpp is in an anonymous namespace and cannot be called from the header launch_options_f17.h. I would write my own from_chars/strtof helper, but the ticket does not say which rules it follows (leading '+', whitespace, exponent, hex float, 'inf'), nor which text goes into `got '<value>'` for a piece (the whole argument or the piece).",
+  "The <range text> of the message `<option>: expected <range text>, got '<value>'` is defined for no option (only the format); tests check only that the option name is in the message, so I will invent the texts.",
+  "Namespace of captureSignalIsF17, postSceneKnown and findCorruption: the section lists them under blocks that say `in namespace phosphor::f17` (and ...::corrupt for findCorruption) while the test text calls them unqualified (`captureSignalIsF17(id)`, `postSceneKnown(\"mb-paused\")`, `findCorruption`) next to qualified `f17::kPostScenes`. Not stated whether the test has a using-directive for phosphor::f17.",
+  "The type and the declaration form of the constants in namespace phosphor::f17::capture (kChainInput = 21 ... kAfterDisplayOps = 28): the table gives names and values but no declaration line (I assume inline constexpr u32), and nothing says kCaptureSignals is built from them.",
+  "The 23 per-name constants of f17::corrupt: only kIdentityOffset, kFixtureShift and kBloomWeights are spelled; the other 20 are 'camel case of the name' (coc-sign, ca-swap, vignette-cos2 ...). Only kIdentityOffset is used by another text (f17ChainRequested).",
+  "The text of the help lines (meaning, unit, default) of the 31 options other than --motion-blur-max-radius is not given; the defaults are in conventions.md for most options but not for --post-scene, --debug-post-corrupt, --debug-display-headroom wording.",
+  "The test-side list of the 33 literal pass names is described ('seventeen scalars, 'Post bloom down ' + n ...') but the 17 literals are only in the contract text, not in a typed list for the test; I copy them from section A.",
+  "The existing launcher message of hook 1 (`or resolve-normal`) is quoted without its leading space; the exact replacement span is not marked."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`--bloom-dirt` | file path | `postSettings.bloom.dirtPath` | non-empty (the file is not opened here)",
+   "reading_a": "Refuse only an empty string and a missing value; `--bloom-dirt --bloom on` stores the path \"--bloom\" and swallows the next option.",
+   "reading_b": "Also refuse a value that starts with `--`, as the launcher does for --capture-linear and --reflection-probe (`v->starts_with(\"--\")`); the table says 'non-empty' only and no test row covers it."
+  },
+  {
+   "quote": "`constexpr bool captureSignalIsF17(u32 id)` ... `constexpr const Corruption *findCorruption(std::string_view name)` ... `constexpr bool postSceneKnown(std::string_view name)`",
+   "reading_a": "They live in the namespace of the paragraph that introduces them (phosphor::f17, findCorruption in phosphor::f17::corrupt) and the test needs a using-directive or a qualified call.",
+   "reading_b": "They are free functions of namespace phosphor (the test calls them unqualified with `using namespace phosphor;`), while only the tables are in f17."
+  },
+  {
+   "quote": "`--post-reference` | `none`, `lens:<n>`, `shutter:<n>` | ... | n a count with 2 <= n <= 1024",
+   "reading_a": "`none` is a bare word and `none:<anything>` is refused; `lens` without ':' is refused (test row {--post-reference, lens}).",
+   "reading_b": "A suffix after `none` is tolerated or ignored; also unsure whether '+4', ' 4' or '04' count as a count (the launcher's parseU32 accepts '04' and '+4' is rejected by from_chars; the ticket does not say which parser applies to the piece)."
+  },
+  {
+   "quote": "`<start>:<end>:<frames>`: two numbers in metres and a count, separated by exactly two `:`",
+   "reading_a": "Split the string on ':' and convert the pieces with the same strtof rule as reader.number (finite decimal, whole piece consumed).",
+   "reading_b": "Convert with std::from_chars (no leading '+', no hex, no 'inf' text); results differ on '+2:6:5' or '2e0:6:5'. The ticket gives no accepted/refused example of this kind."
+  },
+  {
+   "quote": "replace `or resolve-normal` by `, resolve-normal, post-input, post-dof, ... or post-before-display`",
+   "reading_a": "Replace exactly the characters `or resolve-normal`: the message then reads `guide-emission , resolve-normal, post-input` (a space before the comma).",
+   "reading_b": "Replace ` or resolve-normal` including the leading space: `guide-emission, resolve-normal, post-input ...`. No test checks the stray space; the ticket does not say."
+  },
+  {
+   "quote": "Capture signals ... 21 `kChainInput` ... meaning 'chain input, pre-exposed'; 'Every source is an output-sized RGBA16Float texture (rule R3), so NO F17 signal is scalar'",
+   "reading_a": "03a adds nothing to the engine's capture guard and the engine capture code does not change; the statement is a fact for later tickets.",
+   "reading_b": "03a must also make captureSignalIsScalarF16 or another engine check aware of ids 21-28 (the sentence 'stays as it is' says no, but the existing guard in src/app/engine.cpp is not in 03a's owns and I cannot tell what it does with an id above 20)."
+  },
+  {
+   "quote": "`f17ChainRequested(o)` is true when at least one of these holds ... `o.debugPostCorrupt == f17::corrupt::kIdentityOffset`. Grain alone is not in the list",
+   "reading_a": "Exactly the nine listed conditions, nothing else (fixed/fused chain flag and debug-post-view do not request a chain).",
+   "reading_b": "`--debug-post-view`, `--post-chain fused` or a capture signal could also request a chain; row 27 uses f17ChainRequested for post-input and the test `{C, --capture-linear-signal, post-input}` is refused only if none of them counts. I follow the list literally."
+  },
+  {
+   "quote": "`applyF17Implications` ... 2. `out.post = true` when `anyEffect(out.postSettings)` ... or `!out.debugPostCorrupt.empty()`. It never clears `out.post`. `--post-scene` alone implies nothing.",
+   "reading_a": "A capture signal 21-28 and `--debug-display-headroom` imply nothing either (the test C always carries --post explicitly).",
+   "reading_b": "A capture signal of a stage that is on (e.g. post-bloom with --bloom on) would also imply post, but then anyEffect already does. Only differs for post-input / post-before-* with no effect, which row 27/33 refuse. Literal list followed."
+  },
+  {
+   "quote": "Step 1 item 6, help: `check that it contains, for each of the 32 option names of section C, the name FOLLOWED BY ONE SPACE ... and each of the twelve capture words`",
+   "reading_a": "The capture words are searched as bare substrings (post-dof is a substring of nothing else, but post-before-dof / post-before-display contain 'dof'/'display' only as suffixes).",
+   "reading_b": "The capture words need the same one-space/boundary discipline; 'post-input' would be satisfied by 'post-input,' or 'post-input)' in the one extra help line. The ticket does not give the format of that line."
+  },
+  {
+   "quote": "Section E intro: `run last, in this order; every message contains every text of the third column`",
+   "reading_a": "Rows 31 and 33 are literal: row 31's message names all of --grade-lut, --chromatic-aberration, --vignette; row 33's names --capture-linear-signal plus the option of the one refused effect.",
+   "reading_b": "Row 33's third column lists `--dof`, `--motion-blur`, `--bloom` or `--grade-lut` joined by 'or': a message that contains all four would also satisfy it. I name only the effect's own option, but the sentence 'every text of the third column' could demand all four."
+  },
+  {
+   "quote": "Step 3 Green: `{TESTS} -tc=\"F16 03*\"` reports 0 failed",
+   "reading_a": "The F16 doctest cases are named `F16 03: ...` and this filter selects the whole F16 option test, which includes the --capture-linear-signal error text (it checks the 8 F16 names are in the message).",
+   "reading_b": "The pattern also matches other F16 cases (F16 030..039) if any exist; I cannot verify the F16 case names without reading F16 tests beyond tests/test_f16_options.cpp."
+  },
+  {
+   "quote": "`--debug-post-view` | `none`, `coc`, ... , `bloom-level:<n>` | n a count with n <= 7",
+   "reading_a": "A bare `bloom-level` (no ':n') is an unknown word and is refused with the option name.",
+   "reading_b": "A bare `bloom-level` means level 0. The table and the tests cover only `bogus` and `bloom-level:8`."
+  }
+ ],
+ "q6_not_doing": [
+  "No .cpp file and no edit of the root CMakeLists.txt or cmake/App.cmake (rule R6: the parser is header-only); if a .cpp seems necessary I stop.",
+  "I do not apply --fov-y to the camera, do not run the focus script in the engine, do not add any capture source or report call (ticket 07b), and do not touch src/app/engine.cpp (including its capture guard and captureSignalIsScalarF16).",
+  "No report field for the new options (ticket 03b), no scene host or scene stub (ticket 08c), no opening or parsing of the --grade-lut / --bloom-dirt files (tickets 45 and 14).",
+  "No kernel, no flag bit and no behaviour behind any corruption name, no pass added to a graph, no pipeline requested: this ticket only freezes names.",
+  "I do not edit tests/test_f16_options.cpp, src/core/launch_options_f16.h or the F16 parser; I only mimic the form of tests/test_f16_options.cpp.",
+  "I do not edit src/testbench/scene_viewer.cpp (the 60 degree constant is the reason for row 6, not something to change) nor src/platform/metal/display_output.mm.",
+  "I do not add a row 22 to validateF17Options (the number is vacant); I do not make --post-reference and --settled-reference refuse each other in new code.",
+  "No option for a camera-only motion mode (D10) and none for the look-table size (D11); no lutSize/lutEnabled field; no bloomDirtPath/gradeLutPath field in LaunchOptions.",
+  "I do not add a name to kPassNames beyond the 33 and do not rename a pass of F16 or a graph-scenario pass.",
+  "I do not change the --post-chain default (explicit); I do not make a capture signal or --post-scene imply --post.",
+  "I do not run the application, the shell tools under tools/ (other than the {PY} lint named in Step 4 stop-if when told), any GPU process, or a git command that changes state; I do not weaken an accepted row if a launcher rule refuses it: I report it."
+ ],
+ "q7_stops": [
+  "Step 1: a name of section A equals an element of f16::kPassNames (the static_assert fails with correct data).",
+  "Step 1: the stub header or launch_options.h does not compile because PostSettings (ticket 04) has no member named as in sections B-D, or post_settings.h / f17_add_doctest / tests/f17 are absent (tickets 04 or 02 not in the tree).",
+  "Step 1: the red run is not exactly `13 | 2 passed | 11 failed` with `pass names` and `defaults mean no effect` as the two passes (a different count means a test or stub is wrong: report it).",
+  "Step 2: a word table of section A has another length than its enum has values; or the Step 2 count is not 13 | 5 passed | 8 failed.",
+  "Step 3: an accepted row of the tables is refused by a launcher rule outside this ticket (report the argv and the message, do not weaken the row); or `-tc=\"F16 03*\"` reports a failure after hooks 1 and 2.",
+  "Step 4: an anchor of the ticket no longer occurs exactly once in its file (`{PY} tools/phase_plan.py lint --anchors` names it).",
+  "Step 5: a row of section E is unreachable because an earlier launcher rule refuses its argv with another message (report the argv and the message that came first).",
+  "Any step: the counts after a step differ from the stated green line, or the whole {TESTS} / {SYNTAX} in Step 5 fails outside the 03a cases.",
+  "Any step: a .cpp would be needed for the portable parser (rule R6) - report instead of editing CMakeLists.txt."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "Same seven files as the key (the owns list); no .cpp, no CMakeLists.txt edit.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "Same first red test as the key (capture signals 21-28 fails by value on the stub) and the same red count 13 | 2 passed | 11 failed.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "why": "Every step count matches the ticket. The build command, the ctest command line and the resolved {TESTS}/{SYNTAX} are the 'Commands in tickets' resolved values of conventions.md (tools/f16_build.sh f16-writer; ctest --test-dir build/f16-writer -R \"^f17_03a_doctest$\"), added after the reader ran.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "why": "PostSettings, its members, anyEffect, lensFocalLength and validatePostSettings are defined literally in the text of blocked_by ticket 04 (section 'post_settings.h', the field table and the function list).",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "why": "f17_add_doctest and the tests/f17 glob are defined in the text of blocked_by ticket 02 (Helper 1: add_test NAME f17_<id>_doctest).",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "why": "Resolved by conventions.md 'Commands in tickets' (resolved values): a writer builds with tools/f16_build.sh f16-writer.",
+   "fix": null
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "No rule converted a piece of a composite value (lens:<n>, bloom-level:<n>, <start>:<end>:<frames>); parseU32 is in an anonymous namespace; from_chars vs strtof give different results.",
+   "fix": "Section C: new paragraph 'Composite values ... f17ParseCount(piece, u32&) is the launcher's parseU32 rule (std::from_chars base 10 over the whole piece) ... f17ParseNumber(piece, float&) is the rule of needFloat (std::strtof, non-empty, fully consumed, finite) ... <value> is the whole argument'; section D declares both helpers and adds <charconv>, <cmath>, <cstdlib>; Step 1 stubs them (return false); Step 3 writes them."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "The <range text> of the refusal message was defined for no option.",
+   "fix": "Section C: '<range text> is the accepted cell of the row written in ASCII (≤ as <=; for example --bloom-strength: expected 0 <= v <= 1, got '1.5'); a word option writes its words ..., a path option expected a file path. The tests check only that the option name is in the message'."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "captureSignalIsF17, postSceneKnown and findCorruption were listed under namespace paragraphs but called unqualified in the test text.",
+   "fix": "Section A states 'in namespace phosphor::f17 (callers write f17::captureSignalIsF17, as ticket 07b does)', the same for f17::postSceneKnown and f17::corrupt::findCorruption; Step 1 item 5: 'Both test files start with using namespace phosphor; and call the functions of section A with their namespace'; the test calls are qualified."
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "why": "The declaration form of the constants of f17::capture was not given, nor that kCaptureSignals uses them.",
+   "fix": "Section A: 'In namespace phosphor::f17::capture each constant of the second column is inline constexpr u32 <constant> = <id>; ... each element of kCaptureSignals is written with its constant: {capture::kChainInput, \"post-input\"}, ...'."
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "'camel case of the name' left the spelling of 20 frozen constants open (kCaSwap or kCASwap).",
+   "fix": "Section A: the rule ('k' + each hyphen-separated word with its first letter upper-cased) and the 23 constants listed, computed by the quoted python3 -I command (output: kIdentityOffset, ..., kCaSwap, kVignetteCos2, ..., kFusedOrder)."
+  },
+  {
+   "item": "q4[8]",
+   "defect": false,
+   "why": "The help-line format is section G; meaning and unit are the value/stored-in columns of section C; defaults are the conventions.md option table (--post-scene none, --debug-post-corrupt none) and the section B initialisers (--debug-display-headroom 0 = not forced). The test checks only 'name followed by one space' and the capture words, so the free wording changes no result.",
+   "fix": null
+  },
+  {
+   "item": "q4[9]",
+   "defect": false,
+   "why": "The 17 scalar literals are in section A (the pass list and the python3 -I command that types them); copying them is what the ticket asks.",
+   "fix": null
+  },
+  {
+   "item": "q4[10]",
+   "defect": true,
+   "why": "The replaced span of the hook-1 message was quoted without its leading space, giving 'guide-emission , resolve-normal' under one reading.",
+   "fix": "Section F hook 1: 'replace the last 18 characters before its closing quote, ` or resolve-normal` WITH its leading space ... so that the message reads ..., guide-emission, resolve-normal, post-input, ...' with python3 -I -c \"print(len(' or resolve-normal'))\" -> 18."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "needValue returns any next argument, so --bloom-dirt/--grade-lut could swallow an option; the launcher's own path options refuse a value starting with '--'. Different code, untested.",
+   "fix": "Section C rows --bloom-dirt and --grade-lut: 'non-empty and not starting with `--` (the launcher's rule for a path value, as --reflection-probe)'; refused rows added: {--bloom, on, --bloom-dirt, --dof} and {--grade-lut, --dof} (both accepted by the other reading and refused by no row of section E)."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "Same defect as q4[5].",
+   "fix": "Same fix as q4[5]."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "none:<suffix> and the count-piece rule were open.",
+   "fix": "Section C row --post-reference: 'exactly none (none:4 fails), or lens: or shutter: followed by n, a count piece with 2 <= n <= 1024 (lens and lens: fail)'; the count-piece rule of q4[3]; refused row {--post-reference, none:4} added."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "strtof vs from_chars for the focus-script pieces.",
+   "fix": "Same fix as q4[3]: the number pieces follow the needFloat rule, the frame piece the parseU32 rule."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "why": "Same defect as q4[10].",
+   "fix": "Same fix as q4[10]."
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "why": "The ticket excludes reading b: 'the existing scalar test of the capture (captureSignalIsScalarF16(options_.captureLinearSignal) in src/app/engine.cpp) stays as it is and is false for 21…28', and engine.cpp is not in owns.",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "why": "The ticket excludes reading b: f17ChainRequested 'is true when at least one of these holds' followed by a closed list, and the stage-off test 'row 27 {C, --capture-linear-signal, post-input}' must be refused, which a capture signal that requests a chain would accept; debug views need their effect on (rows 24-26).",
+   "fix": null
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "why": "The ticket excludes reading b: rule 2 of applyF17Implications is a closed disjunction and ends 'It never clears out.post. --post-scene alone implies nothing.'; the only argv where b differs (post-input / post-before-* without an effect) are refused by rows 27 and 33 either way.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "why": "Bare substring vs boundary search of the twelve capture words; different test code.",
+   "fix": "Step 1 help item: 'The twelve words are searched as bare substrings, whatever separates them on their line: none occurs in the block before this ticket and none is a substring of another' with the python3 -I command and its output [] []."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "why": "The intro 'every message contains every text of the third column' against the 'or' list of row 33.",
+   "fix": "Row 33 cell: '--capture-linear-signal and the ONE option of that effect (pseudo id − 256): --dof for 22, --motion-blur for 23, --bloom for 24, --grade-lut for 28'."
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "why": "Either reading gives the same green: -tc=\"F16 03*\" matches the existing cases 'F16 03: …', 'F16 03 report: …' and 'F16 03 support: …' of tests/test_f16_options.cpp, test_f16_report.cpp and test_f16_support_table.cpp (rg TEST_CASE(\"F16 03), all green on the base; the step asks 0 failed).",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "why": "kDebugViewNames holds the word 'bloom-level', so a lookup parser would accept the bare word as level 0; different code, untested.",
+   "fix": "Section C row --debug-post-view: 'one of the six words exactly, or bloom-level: followed by n, a count piece with n <= 7; the bare word bloom-level (an element of kDebugViewNames) fails'; refused row {--debug-post-view, bloom-level} added."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "why": "Consistent with the key (seven files, no .cpp, no CMakeLists.txt) and Out of scope; nothing listed contradicts a step.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "why": "The reader lists all four stops of the key: a launcher rule refuses an accepted row (Step 3), PostSettings member names differ (Step 1), an anchor is not unique (Step 4), a row of section E is unreachable (Step 5).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 14 defects fixed"
+}

@@ -1,0 +1,232 @@
+{
+ "id": "30",
+ "reader": "cold-read r4",
+ "q1_files": [
+  "tools/f17_reference_motion_blur.py",
+  "tools/test_f17_reference_motion_blur.py",
+  "tests/f17/30.cmake",
+  "tests/f17/motion_blur_literals.h",
+  ".scratch/f17/rehearsal/MBL-1.json"
+ ],
+ "q2_first_red_test": "Step 1: create the stub module (hash24 returns 1, jitter 2.0, blur_vector/sky_motion (-1.0,-1.0), tile_max/neighbour_max return their first argument) and tests/f17/30.cmake = f17_add_python(30 numpy tools/test_f17_reference_motion_blur.py). Then write the script with test_30_hash_matches_the_integers (hash24 of the six typed triples == [0, 7164471, 12886244, 11169684, 1085969, 11578495]; the stub returns 1), test_30_blur_vector_scale_shutter_clamp, test_30_sky_motion_equals_the_projected_far_point and test_30_tile_and_neighbour_maximum. All four compare by value against the typed literals (stubs are well shaped), so `{NPY} tools/test_f17_reference_motion_blur.py` ends with FAILED 4. Reproduced independently: the hash integers, the six vector values, the yaw/pitch/translation/behind sky values (brute force agrees to 3e-14 in yaw and pitch), and the tile case ((-6,0),(0,0),(3,4),(0,0) / (-6,0),(-6,0),(3,4),(3,4)).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - stub module, registration, vector/hash/sky/tile tests",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py (red, then green after functions 1 to 4)",
+   "prints": "red: four FAIL lines and last line FAILED 4; green: last line OK (4 test_30_* functions)"
+  },
+  {
+   "step": "Step 2 - weights, gather, box filter",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "red FAILED 4, green OK (8 functions)"
+  },
+  {
+   "step": "Step 3 - stage and layered scenes",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py",
+   "prints": "red FAILED 2, green OK (10 functions)"
+  },
+  {
+   "step": "Step 4 - the export",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py (red), then {NPY} tools/f17_reference_motion_blur.py literals --out tests/f17/motion_blur_literals.h, then the test again",
+   "prints": "red FAILED 1; the literals command exits 0 and prints nothing; green OK (11 functions)"
+  },
+  {
+   "step": "Step 5 - rehearse MBL-1",
+   "command": "{NPY} tools/test_f17_reference_motion_blur.py (red FAILED 2), then {NPY} tools/f17_reference_motion_blur.py rehearse --out .scratch/f17/rehearsal, then tools/f16_build.sh f16-writer and ctest --test-dir build/f16-writer -R \"^f17_30_python$\"",
+   "prints": "line 'MBL-1 box_error value ... noise ... control blur-scale ... margin ... threshold ...' with margin >= 9 (my model: margin about 4.9e3 at 1280x720, 1.0e4 at 128x64, run time about 22 s), line 'MBL-1 mutant blur-sign box_error ...', exit 0; test script OK with 13 functions; ctest passes"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_30_python after tools/f16_build.sh f16-writer; and the rehearse command above",
+   "prints": "OK (13 test_30_* functions); record MBL-1.json with six keys, margin >= 9"
+  }
+ ],
+ "q4_missing_symbols": [
+  "The resolved argv of {NPY}: conventions only gives 'the offline uv run ... --with numpy python -I line' with an ellipsis and does not list a resolved value for {NPY} or {PY} the way it does for {TESTS}/{ARGS}/{SYNTAX}; tests/CMakeLists.txt f17_add_python(numpy) hard-codes '--python 3.13 --with mitsuba==3.9.1 --with numpy python -I', which differs from the plain 'uv run --offline --no-project --with numpy python -I' the hand commands use (I assume the plain form works for the red/green commands)."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "prints one line `FAIL <name>: <reason>` per failing test (an exception inside a test is a failure with the exception text as reason)",
+   "reading_a": "Default R13: any exception counts as FAIL, so a red run that raises still counts toward the stated FAILED n.",
+   "reading_b": "R13 amendment (stricter reference-ticket runner): only AssertionError is FAIL, other exceptions are BROKEN and stop the step; the ticket does not say which applies, yet its Red lines are written as if every red fails by assertion. Under reading b the Step 5 red is not clean: the stub rehearse writes nothing, so test_30_rehearsal_record_has_the_six_fields raises FileNotFoundError when it opens folder/MBL-1.json unless the test first asserts the file exists (not stated)."
+  },
+  {
+   "quote": "`render` a dict of zero arrays; `stage` ... zero arrays of the stated shapes for the other keys",
+   "reading_a": "render returns color (H,W,3), depth (H,W), motion (H,W,2) and stage returns vector (H,W,2), depth (H,W), tile_max/neighbour_max (ceil(H/tile),ceil(W/tile),2): the red fails by value.",
+   "reading_b": "The shapes of render's zero arrays are not stated at all and stage's 'stated shapes' are only implied; a stub with the wrong shape raises IndexError in the far-layer test (render(...)['color'][0,5]) instead of failing by assertion."
+  },
+  {
+   "quote": "one-dimensional scenes, 16 pixels wide and 1 high ... colour 1 for x >= 8 else 0 ... vector (8, 0), depth 0.5",
+   "reading_a": "color (1,16,3) with equal channels, vector (1,16,2), depth (1,16), neighbour (1,16,2); results compared on channel 0.",
+   "reading_b": "color (1,16,1): the number of channels of these cases is not stated (An image has 'channels'); the engine twin uses 3."
+  },
+  {
+   "quote": "`far` = {color: (r, g, b), depth} ... `far` of colour 0.25 and depth 0.125",
+   "reading_a": "color (0.25, 0.25, 0.25).",
+   "reading_b": "A scalar 0.25 accepted by render (the dict form says a triple). Same for the object colour (1, 1, 1) versus the 1D scenes' scalar colours."
+  },
+  {
+   "quote": "`background` (an array (H, W + 2M, 3) with margin M ...)",
+   "reading_a": "M is not a key of the scene dict; render derives it as (background.shape[1] - W) // 2.",
+   "reading_b": "The scene carries an explicit 'margin' key (the tests say 'margin M = 8' / 'margin 16'); an unnamed key would make a hand-written scene in ticket 37 disagree."
+  },
+  {
+   "quote": "`import f17_reference_motion_blur` succeeds in an interpreter without numpy",
+   "reading_a": "A hard contract the writer must keep (numpy and f17_fixtures imported inside functions only).",
+   "reading_b": "No test and no mutant in the JSON block checks it (the test script itself needs numpy), so nothing turns red if numpy is imported at module level; ticket 37's plan loader would then break."
+  },
+  {
+   "quote": "`n = min(max(samples, 1), MAX_SAMPLES)`",
+   "reading_a": "The model accepts 1 to 32 samples.",
+   "reading_b": "post_settings.h validates motionBlur.samples to 4..32 and maxRadiusPx to [1, 64] (the model's MAX_TILE 64 matches); the model's lower bound 1 differs from the merged range. Harmless for the stated cases (4 and 12 samples), but the twin of ticket 32 may clamp differently."
+  },
+  {
+   "quote": "the model counts 666 at equal depth, 195 with unclamped depth weights, 33 clamped, 62 involving the sky, 68 outside the image, and 436 spread comparisons ... 121 of the 128 output pixels are stable",
+   "reading_a": "These come from a planner scratch script, not a quoted command; the test only requires at least 64 stable pixels and non-zero sky vectors.",
+   "reading_b": "I could not reproduce the counts from a command in the ticket. I reproduced only that there is no ambiguous maximum (tile and neighbour, threshold 1/1024), that the eight sky output vectors are 1.73 to 2.16 px long, and the 8x4 render grid; the stable-pixel count 121 is unchecked."
+  },
+  {
+   "quote": "`storage='half'` rounds ... `color` once on entry; `vector` and `depth_out` right after they are computed",
+   "reading_a": "motion and the input depth are not rounded (only the arrays named are).",
+   "reading_b": "The input `depth` array (float32 in the fixture) and `motion` are also treated as stored in RGBA16Float. I used reading a; the 128x64 and 1280x720 margins are huge either way."
+  },
+  {
+   "quote": "`noise` | `max(max_k |h_k - value|, 2^-24)` ... the gate passes when `box_error <= threshold`",
+   "reading_a": "box_error is the single-frame mean error of a device frame, compared with the threshold built from the exact-storage mean.",
+   "reading_b": "A device run at another frame count or from a half-float device would have a different noise; the ticket states the threshold is copied unchanged, so only the margin >= 9 is verified here (my values: margin about 4.9e3 at 1280x720)."
+  }
+ ],
+ "q6_not_doing": [
+  "Not touching src/, shaders/ or the C++ twin of ticket 32; the model imports nothing from them.",
+  "Not re-implementing any fixture: motion-bars comes from tools/f17_fixtures.py (fixture(name, width, height)).",
+  "Not editing docs/perf-log.md or docs/opt-log.md (ticket 96 only); not storing the threshold anywhere except the MBL-1.json record.",
+  "Not adding MBL-2..MBL-8 rehearsals, the 3D scenes or the device metrics (tickets 35, 35b, 36, 37, 38).",
+  "Not changing sky_motion to make a test pass (Step 1 stop).",
+  "Not widening the 2/12 or 1/12 bounds or tuning the twin scene when a stop condition fires.",
+  "Not running any GPU process, not committing, not building (this round is a reading round)."
+ ],
+ "q7_stops": [
+  "{NPY} cannot import numpy, or tests/CMakeLists.txt has no f17_add_python (it has one: signature (id kind script [stem]) matches).",
+  "The yaw case returns (-16.33, 0) (the matrix builder has the other yaw sign or a sky_motion term is flipped): report, do not change sky_motion.",
+  "Case A pixel 0 is not exactly 0 or case B pixel 7 is not exactly 0.2: report the four sample weights.",
+  "The object scene exceeds 2/12 at a pixel: report pixel, both values and weights; do not widen the bound.",
+  "Fewer than half of the 128 pixels are stable, a sky pixel has a zero vector, or literals exits with 'ambiguous maximum': report counts, do not tune the scene.",
+  "The rehearsal margin is below 9 at 1280x720 (do not commit that record), the run takes longer than 600 s, f17_fixtures.fixture lacks the keys color/depth/motion or its motion-bars motion is not (24, 8), or value < threshold < control_value fails at 128x64."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files equal the owns list and the key.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "First red test test_30_hash_matches_the_integers and FAILED 4 match the key.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "Commands and counts 4, 8, 10, 11, 13 match the key; the red lines now also state the FAIL/BROKEN counts.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "{NPY} was resolved only through conventions R13 (the plain line is allowed for manual runs); the ticket did not state the helper line, but no reading gives different code or test results.",
+   "fix": "New paragraph \"Interpreter.\" before \"Test script and stubs\": {NPY} = `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I`, the line f17_add_python(<id> numpy ...) registers (grep `--with mitsuba` in tests/CMakeLists.txt); ctest always uses it; manual runs may use `uv run --offline --no-project --with numpy python -I` (R13 last bullet); the record keeps the literal {NPY}. Answer key gains a `{NPY}` line."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The runner was unstated; under the R13 amendment the old Step 5 red raised FileNotFoundError (BROKEN) and the Step 1 tile test raised a broadcasting ValueError ((2, 8, 2) against (1, 4, 2)); reproduced with a numpy simulation of the stubs under uv.",
+   "fix": "\"Test script and stubs\" now states the R13 amendment runner (as tickets 20 and 40): AssertionError = FAIL, other exceptions = BROKEN and a stop; every test asserts type, shape, key set, count or file existence first. Step 1 tile test asserts shape (1, 4, 2) first; Step 5 record test asserts `folder/MBL-1.json` is a file first. Every Red line states its FAIL count and no BROKEN line; Step 1 Stop if gains the BROKEN/traceback stop; answer key gains a Runner line. Re-verified with a stub simulation: FAIL 4, 4, 2, 1, 2, no BROKEN (and the old texts give BROKEN ValueError and BROKEN FileNotFoundError)."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The shapes of the stub render arrays were not stated and those of stage only implied: a wrong-shaped stub makes the red raise instead of failing by assertion.",
+   "fix": "Stub list: stage zero arrays with (H, W) the output size of color: vector (H, W, 2), depth (H, W), tile_max and neighbour_max (H, W, 2) at tile 1; render float64 zeros with (W, H) = scene[\"size\"]: color (H, W, 3), depth (H, W), motion (H, W, 2); accumulate (H, W, 3) from scene[\"size\"]."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The channel count of the 1D cases was implicit (the stub and box filter use three channels); the writer builds both the arrays and the reads, so either reading passes, but it was unstated.",
+   "fix": "1D cases: color (1, 16, 3) with three equal channels, vector (1, 16, 2), depth (1, 16), results read on channel 0; general rule in \"Test script and stubs\": every test image has three equal channels, tests compare channel 0."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Item 9 types colours as (r, g, b) but the tests give scalars; a scalar-accepting render is a plausible variant with no test difference in this ticket.",
+   "fix": "Item 9: every colour of the scene dict (object, pane, far) is a triple; \"Test script and stubs\": a colour given as one number c is (c, c, c) (the rule ticket 37 already states)."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "A writer could require a \"margin\" key; ticket 37 builds scenes without one (\"every scene has the margin M = 8\"), so its scenes would raise KeyError.",
+   "fix": "Item 9: \"M is no key of the dict: render derives it as (background.shape[1] − W) // 2, and a test's margin M only sizes the arrays it builds\"."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The no-numpy import contract was stated clearly but nothing tested it, so a module-level numpy import passed the suite.",
+   "fix": "Last assertion of test_30_rehearsal_inputs_come_from_the_shared_mirror: subprocess.run([sys.executable, \"-I\", \"-c\", \"import sys; sys.modules['numpy'] = None; sys.path.insert(0, sys.argv[1]); import f17_reference_motion_blur\", tools_dir]) has returncode 0; the blocking behaviour is quoted with its command; JSON mutant extended (module-level import numpy or f17_fixtures). Count 13 unchanged; the test still fails first on the stub vector."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The model clamps samples to 1..32 while validatePostSettings allows 4..32; the stated cases use 4 and 12, so no result differs, but the reason was unstated.",
+   "fix": "Item 6: the lower bound 1 is the loop guard of the twin (ticket 32 item 10, `n = samples < 1u ? 1u : ...`), kept identical; the validator rejects 1 to 3 before any stage runs and no case passes fewer than 4."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "The counts 666 ... 121 are information about the twin scene; no test uses them (the test requires at least 64 stable pixels and non-zero sky vectors), and the text says they were recomputed by the 2026-12-18 fixer.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Item 7 lists what half storage rounds (\"color once on entry; vector and depth_out right after they are computed\"); input motion and depth are not in the list, which excludes reading b. No test result differs.",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "The ticket states the threshold is copied unchanged into ticket 38; the device frame count is ticket 37/38 scope.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "The not-doing list matches Out of scope and the stops.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key was found in its step; the new BROKEN stop was added to Step 1 and to the key.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 3 blocking, 5 minor fixed"
+}
