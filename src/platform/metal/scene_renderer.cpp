@@ -1,4 +1,5 @@
 #include "platform/metal/scene_renderer.h"
+#include "platform/metal/argument_table.h"
 #include "options/launch_options.h"
 #include "renderer/aniso_table.h"
 #include "renderer/dfg_table.h"
@@ -27,10 +28,6 @@ namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) {
-    return NS::String::string(s, NS::UTF8StringEncoding);
-}
-
 // ForwardFrameInputs fills slots 7, 8, 11 and 12. The two lighting slots are draw-local.
 enum Binding : NS::UInteger {
     BindFrame = 0,
@@ -46,18 +43,6 @@ enum Binding : NS::UInteger {
 };
 
 constexpr u32 kQueues = SCENE_MAX_LEVELS - 1;
-
-MTL4::ArgumentTable* newTable(MTL::Device* device, u32 bindings, const char* label) {
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(bindings);
-    d->setMaxTextureBindCount(3);
-    d->setLabel(str(label));
-    MTL4::ArgumentTable* t = device->newArgumentTable(d, &error);
-    d->release();
-    if (!t) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return t;
-}
 
 pipe::PipelineDesc kernelDesc(const char* function) {
     pipe::PipelineDesc d;
@@ -104,12 +89,11 @@ SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, co
     depthState_ = context_.device()->newDepthStencilState(dsDesc);
     dsDesc->release();
 
-    MTL::Device* device = context_.device();
-    arguments_      = newTable(device, BindCount, "Forward arguments");
-    updateTable_    = newTable(device, SCENE_BIND_COUNT, "Scene update arguments");
-    transformTable_ = newTable(device, SCENE_BIND_COUNT, "Scene transforms arguments");
-    cullTable_      = newTable(device, SCENE_BIND_COUNT, "Instance cull arguments");
-    drawTable_      = newTable(device, SCENE_BIND_COUNT, "Draw build arguments");
+    arguments_      = newArgumentTable(context_.device(), BindCount, 3, "Forward arguments");
+    updateTable_    = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Scene update arguments");
+    transformTable_ = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Scene transforms arguments");
+    cullTable_      = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Instance cull arguments");
+    drawTable_      = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Draw build arguments");
     // F6: the default draw gate (open): one shared word = 1.
     drawGateOpen_ = context_.memory().newBuffer(16, MTL::ResourceStorageModeShared, MemoryCategory::Scene, "Draw gate (open)");
     *static_cast<u32*>(drawGateOpen_->contents()) = 1u;
@@ -203,6 +187,7 @@ void SceneRenderer::loadScene(const SceneStore& store) {
     context_.waitIdle();
     buffers_.clear();
     buffers_.loadAll(store);
+    worldMatrices_.clear();
     if (lighting_) worldMatrices_.reserve(size_t(store.slotCapacity()) * 16);
 }
 
@@ -302,7 +287,9 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     GPUMotionFrame motion{};
     motion.motionCount = motionCount_;
     std::ranges::copy(params.motionSinCos, motion.sinCos);
-    if (lighting_) store.evaluateWorlds(params.motionSinCos, worldMatrices_);
+    // A lost upload forces a full sync before the next acquired frame.
+    if (lighting_ && (worldMatrices_.empty() || store.worldsChanged()))
+        store.evaluateWorlds(params.motionSinCos, worldMatrices_);
     motionFrame_ = put(&motion, sizeof(motion));
     std::array<GPUHierParams, SCENE_MAX_LEVELS> hier{};
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;

@@ -1,6 +1,6 @@
 #include "app/self_checks.h"
 
-#include "app/capture_set.h"
+#include "renderer/render_view.h"
 #include "core/log.h"
 #include "core/profile.h"
 #include "diagnostics/bench_report.h"
@@ -53,20 +53,21 @@ SelfChecks::SelfChecks(MetalContext& context, const LaunchOptions& options, cons
 
 SelfChecks::~SelfChecks() = default;
 
-bool SelfChecks::submitted(const FrameObservation& frame, const CheckFrame& check) {
-    reflections_[frame.slot] = check.reflections;
+bool SelfChecks::submitted(const RenderView& frame, const GPUCullParams* sceneCheck,
+                           const float* motionSinCos, bool reflections) {
+    reflections_[frame.slot] = reflections;
     bool passed = true;
-    if (check.scene) passed &= checkScene(frame, check);
+    if (sceneCheck) passed &= checkScene(frame, *sceneCheck, motionSinCos);
     passed &= checkParticles(frame.presented);
     passed &= checkOpaqueDepth(frame.presented);
-    passed &= checkDecals(frame, check.motionSinCos);
-    if (check.lobeGuide) {
+    passed &= checkDecals(frame, motionSinCos);
+    if (modules_.directLighting && isCheckFrame(frame.presented, options_.debugLobeGuide)) {
         // The guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
         context_.waitIdle();
         passed &= modules_.directLighting->checkLobeGuide(frame.slot, *modules_.store);
     }
-    if (check.rt) passed &= checkRayTracing(frame);
+    if (rtReference_ && isCheckFrame(frame.presented, options_.debugRt)) passed &= checkRayTracing(frame);
     if (modules_.visibility && options_.debugVisibility) passed &= checkVisibility();
     if (modules_.post && options_.debugPostCurves) {
         context_.waitIdle();
@@ -75,7 +76,7 @@ bool SelfChecks::submitted(const FrameObservation& frame, const CheckFrame& chec
     return passed;
 }
 
-bool SelfChecks::checkScene(const FrameObservation& frame, const CheckFrame& check) {
+bool SelfChecks::checkScene(const RenderView& frame, const GPUCullParams& cull, const float* motionSinCos) {
     PH_ZONE("GPU scene check");
     context_.waitIdle();
     ++scene_.checks;
@@ -83,8 +84,8 @@ bool SelfChecks::checkScene(const FrameObservation& frame, const CheckFrame& che
     MeshRenderer* mesh = modules_.mesh;
     // In the mesh path Draw build writes draws only on an overflow frame.
     const bool gateOpen = !mesh || *static_cast<const u32*>(mesh->frame(frame.slot).gate->contents()) != 0u;
-    SceneCheckResult r = sceneChecker_->check(*modules_.renderer, *modules_.store, *modules_.gpuScene, *modules_.ecs, check.cull,
-                                              check.motionSinCos, frame.slot, mesh ? GpuDrivenMode::On : options_.gpuDriven,
+    SceneCheckResult r = sceneChecker_->check(*modules_.renderer, *modules_.store, *modules_.gpuScene, *modules_.ecs, cull,
+                                              motionSinCos, frame.slot, mesh ? GpuDrivenMode::On : options_.gpuDriven,
                                               gateOpen);
     // The frame's transparent ordered pairs exceeded the order ICB's commands (the CPU bound verifyAgainstEcs re-counts above):
     // a GPU counter error of this frame, never a silent pass.
@@ -130,7 +131,7 @@ bool SelfChecks::checkOpaqueDepth(u32 presented) {
     return mismatches == 0;
 }
 
-bool SelfChecks::checkDecals(const FrameObservation& frame, const float* motionSinCos) {
+bool SelfChecks::checkDecals(const RenderView& frame, const float* motionSinCos) {
     DecalPasses* decals = modules_.decals;
     if (!decals || !isCheckFrame(frame.presented, options_.debugDecals)) return true;
     if (!decals->snapshotEncoded(frame.slot)) {
@@ -153,7 +154,7 @@ bool SelfChecks::checkDecals(const FrameObservation& frame, const float* motionS
     return pass;
 }
 
-bool SelfChecks::checkRayTracing(const FrameObservation& frame) {
+bool SelfChecks::checkRayTracing(const RenderView& frame) {
     context_.waitIdle();
     ++rt_.checks;
     AccelerationStructures& rt = *modules_.rt;
@@ -224,7 +225,7 @@ bool SelfChecks::checkVisibility() {
     return passed;
 }
 
-bool SelfChecks::checkMeshlets(const FrameObservation& frame, const HistoryRegistry::View& history) {
+bool SelfChecks::checkMeshlets(const RenderView& frame, const HistoryRegistry::View& history) {
     PH_ZONE("Meshlet check");
     context_.waitIdle();
     ++meshlets_.checks;

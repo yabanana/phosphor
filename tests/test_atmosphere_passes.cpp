@@ -57,7 +57,7 @@ class Rig final : rg::PassContext {
         CHECK(context_.memory().owned == 0);
     }
     AccelerationStructures          rt;
-    ShadowPasses::Frame             frame;
+    RenderView             frame;
     double                          seconds = 0;
     bool                            cascades = false; // the shadow module records the maps of the sun
     std::optional<AtmospherePasses> passes;

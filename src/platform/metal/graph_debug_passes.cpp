@@ -1,5 +1,8 @@
 #include "platform/metal/graph_debug_passes.h"
+#include "platform/metal/argument_table.h"
 #include "platform/metal/gpu_memory.h"
+#include "options/launch_options.h"
+#include "diagnostics/self_check.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
 #include "rendergraph/pass_context.h"
@@ -14,25 +17,10 @@ namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) { return NS::String::string(s, NS::UTF8StringEncoding); }
-
 // Argument table slots; must match shaders/graph_debug.metal.
 constexpr NS::UInteger kBindFrame  = 0;
 constexpr NS::UInteger kBindBuffer = 1;
 constexpr NS::UInteger kBindTex    = 0;
-
-MTL4::ArgumentTable* makeTable(MetalContext& context, NS::UInteger buffers, NS::UInteger textures,
-                               const char* label) {
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(buffers);
-    d->setMaxTextureBindCount(textures);
-    d->setLabel(str(label));
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTable* table = context.device()->newArgumentTable(d, &error);
-    d->release();
-    if (!table) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return table;
-}
 
 MTL4::ComputeCommandEncoder* computeEncoder(rg::PassContext& ctx) {
     return static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
@@ -48,25 +36,48 @@ MTL::GPUAddress bufferAddress(rg::PassContext& ctx, rg::BufferRef ref) {
 
 } // namespace
 
-GraphDebugPasses::GraphDebugPasses(MetalContext& context, PipelineCache& pipelines)
+GraphDebugPasses::GraphDebugPasses(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options)
     : context_(context), pipelines_(pipelines) {
-    buildPipelines();
-    computeArgs_ = makeTable(context_, 2, 1, "Graph debug compute arguments");
-    rasterArgs_  = makeTable(context_, 1, 1, "Graph debug raster arguments");
-    for (u32 i = 0; i < METAL_FRAMES_IN_FLIGHT; ++i) {
-        const std::string label = "Debug readback " + std::to_string(i);
-        readback_[i] = context_.memory().newBuffer(rg::kDebugReadbackSize, MTL::ResourceStorageModeShared,
-                                                   MemoryCategory::Other, label.c_str());
-        if (!readback_[i]) throw std::runtime_error("Failed to allocate the graph debug readback buffer");
-        std::memset(readback_[i]->contents(), 0, rg::kDebugReadbackSize);
+    const auto allocate = [&](Readback& output, const char* prefix, const char* failure) {
+        const u64 bytes = output.words * sizeof(u32);
+        for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
+            const auto label = prefix + std::to_string(slot);
+            auto& buffer = output.buffers[slot];
+            buffer = context_.memory().newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other, label.c_str());
+            if (!buffer) throw std::runtime_error(failure);
+            std::memset(buffer->contents(), 0, bytes);
+        }
+    };
+    if (options.debugGraphTransients) {
+        buildPipelines();
+        computeArgs_ = newArgumentTable(context_.device(), 2, 1, "Graph debug compute arguments");
+        rasterArgs_ = newArgumentTable(context_.device(), 1, 1, "Graph debug raster arguments");
+        allocate(transients_, "Debug readback ", "Failed to allocate the graph debug readback buffer");
+    }
+    if (options.debugAsyncCompute) {
+        seed_ = computePipeline("async_seed");
+        asyncReduce_ = computePipeline("async_reduce");
+        consume_ = computePipeline("async_consume");
+        seedArgs_ = newArgumentTable(context_.device(), 4, 0, "Async probe seed arguments");
+        reduceArgs_ = newArgumentTable(context_.device(), 4, 0, "Async probe reduce arguments");
+        consumeArgs_ = newArgumentTable(context_.device(), 4, 0, "Async probe consume arguments");
+        allocate(async_, "Async probe readback ", "Failed to allocate the async probe readback buffer");
     }
 }
 
 GraphDebugPasses::~GraphDebugPasses() {
     context_.waitIdle();
-    for (MTL::Buffer* b : readback_) context_.memory().release(b, MemoryCategory::Other);
-    rasterArgs_->release();
-    computeArgs_->release();
+    if (seedArgs_) {
+        for (auto* buffer : async_.buffers) context_.memory().release(buffer, MemoryCategory::Other);
+        consumeArgs_->release();
+        reduceArgs_->release();
+        seedArgs_->release();
+    }
+    if (computeArgs_) {
+        for (auto* buffer : transients_.buffers) context_.memory().release(buffer, MemoryCategory::Other);
+        rasterArgs_->release();
+        computeArgs_->release();
+    }
 }
 
 pipe::PipelineHandle GraphDebugPasses::computePipeline(const char* function) {
@@ -93,6 +104,8 @@ void GraphDebugPasses::buildPipelines() {
 }
 
 void GraphDebugPasses::addToGraph(rg::RenderGraph& graph) {
+    if (seedArgs_) rg::addAsyncProbeConsumer(graph, asyncRefs_, exec_);
+    if (!computeArgs_) return;
     rg::DebugChainExec exec;
     exec.fill = [this](rg::PassContext& ctx) {
         MTL4::ComputeCommandEncoder* enc = computeEncoder(ctx);
@@ -141,7 +154,7 @@ void GraphDebugPasses::addToGraph(rg::RenderGraph& graph) {
 
 void GraphDebugPasses::onCompiled(const rg::RenderGraph& graph, const rg::CompiledGraph& compiled) {
     alias_    = rg::summarizeAliasing(compiled);
-    compiled_ = true;
+
     const auto& resources = graph.resources();
     LOG_INFO("Graph transients: heap %llu bytes vs %llu unaliased, %u aliased placement(s)",
              static_cast<unsigned long long>(alias_.heapSize), static_cast<unsigned long long>(alias_.unaliasedSize),
@@ -156,45 +169,55 @@ void GraphDebugPasses::onCompiled(const rg::RenderGraph& graph, const rg::Compil
     }
 }
 
-void GraphDebugPasses::verifySlot(u32 slot) {
-    Pending& p = pending_[slot];
-    if (!p.valid) return;
-    p.valid = false;
-    const u64 bad = rg::countMismatches(static_cast<u32>(p.frame),
-                                        static_cast<const u32*>(readback_[slot]->contents()));
-    ++checked_;
-    if (bad != 0) {
-        ++badFrames_;
-        mismatches_ += bad;
-        if (badFrames_ <= 5) {
-            LOG_ERROR("Graph transients: frame %llu has %llu wrong value(s) out of %u",
-                      static_cast<unsigned long long>(p.frame), static_cast<unsigned long long>(bad),
-                      rg::kDebugSize * rg::kDebugSize);
-        }
-    }
+void GraphDebugPasses::Readback::verify(u32 slot, u64 submitted) {
+    const auto frame = lastProbeFrame<METAL_FRAMES_IN_FLIGHT>(submitted, slot);
+    if (!frame) return;
+    const u64 bad = count(static_cast<u32>(*frame), static_cast<const u32*>(buffers[slot]->contents()));
+    ++checked;
+    if (!bad) return;
+    mismatches += bad;
+    if (++badFrames <= 5)
+        LOG_ERROR("%s: frame %llu has %llu wrong value(s) out of %u", name, static_cast<unsigned long long>(*frame),
+                  static_cast<unsigned long long>(bad), words);
 }
 
-void GraphDebugPasses::beginFrame(u32 slot) { verifySlot(slot); }
+bool GraphDebugPasses::Readback::finish(u64 submitted) {
+    for (u32 slot = 0; slot < buffers.size(); ++slot) verify(slot, submitted);
+    return submitted > 0 && checked == submitted && mismatches == 0;
+}
+
+void GraphDebugPasses::beginFrame(u32 slot) {
+    const auto submitted = context_.frameIndex();
+    if (computeArgs_) transients_.verify(slot, submitted);
+    if (seedArgs_) async_.verify(slot, submitted);
+}
 
 void GraphDebugPasses::bind(MetalGraphExecutor& executor, u32 slot) const {
-    executor.bindBuffer(refs_.readback, readback_[slot]);
-}
-
-void GraphDebugPasses::frameEncoded(u32 slot, u64 frame) {
-    pending_[slot] = {true, frame};
-    ++frames_;
+    if (computeArgs_) executor.bindBuffer(refs_.readback, transients_.buffers[slot]);
+    if (seedArgs_) executor.bindBuffer(asyncRefs_.readback, async_.buffers[slot]);
 }
 
 bool GraphDebugPasses::finish() {
-    for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) verifySlot(s);
-    const bool pass = compiled_ && frames_ > 0 && checked_ == frames_ && mismatches_ == 0 &&
-                      alias_.aliasedFlags > 0 && !alias_.sharedPairs.empty();
-    std::printf("GRAPH-TRANSIENTS frames=%llu checked=%llu mismatches=%llu heap=%llu unaliased=%llu aliased=%u %s\n",
-                static_cast<unsigned long long>(frames_), static_cast<unsigned long long>(checked_),
-                static_cast<unsigned long long>(mismatches_), static_cast<unsigned long long>(alias_.heapSize),
-                static_cast<unsigned long long>(alias_.unaliasedSize), alias_.aliasedFlags, pass ? "PASS" : "FAIL");
-    std::fflush(stdout);
-    return pass;
+    const auto frames = static_cast<unsigned long long>(context_.frameIndex());
+    bool passed = true;
+    if (computeArgs_) {
+        const bool pass = transients_.finish(frames) && alias_.aliasedFlags && !alias_.sharedPairs.empty();
+        std::printf("GRAPH-TRANSIENTS frames=%llu checked=%llu mismatches=%llu heap=%llu unaliased=%llu aliased=%u %s\n",
+                    frames, static_cast<unsigned long long>(transients_.checked), static_cast<unsigned long long>(transients_.mismatches),
+                    static_cast<unsigned long long>(alias_.heapSize), static_cast<unsigned long long>(alias_.unaliasedSize),
+                    alias_.aliasedFlags, pass ? "PASS" : "FAIL");
+        std::fflush(stdout);
+        passed &= pass;
+    }
+    if (seedArgs_) {
+        const bool pass = async_.finish(frames) && asyncPass_ && queueSyncs_ == 2;
+        std::printf("ASYNC-COMPUTE frames=%llu checked=%llu mismatches=%llu %s\n", frames,
+                    static_cast<unsigned long long>(async_.checked), static_cast<unsigned long long>(async_.mismatches),
+                    pass ? "PASS" : "FAIL");
+        std::fflush(stdout);
+        passed &= pass;
+    }
+    return passed;
 }
 
 } // namespace phosphor

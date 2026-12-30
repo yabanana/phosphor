@@ -1,6 +1,8 @@
 #include "app/capture_set.h"
 
 #include "core/capture_signals.h"
+#include "renderer/material_class_export.h"
+#include "renderer/render_view.h"
 #include "core/log.h"
 #include "core/write_file.h"
 #include "options/launch_options.h"
@@ -31,7 +33,8 @@ namespace phosphor {
 
 CaptureSet::CaptureSet(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options, SceneRenderer& renderer,
                        AccelerationStructures* rt, ReflectionPasses* reflections, DirectLightingPasses* directLighting)
-    : context_(context), pipelines_(pipelines), options_(options), directLighting_(directLighting) {
+    : context_(context), pipelines_(pipelines), options_(options), directLighting_(directLighting),
+      manifestPending_(!options.exportClassManifest.empty()) {
     if (options.gpuCapture) trace_ = std::make_unique<GpuCapture>(context, options.gpuCaptureDir, options.gpuCaptureMax);
     if (!options.exportReference.empty())
         reference_ = std::make_unique<ReferenceSnapshot>(context, renderer, options.exportReference, options.exportReferenceFrame, rt);
@@ -76,25 +79,35 @@ void CaptureSet::reserveLinear(u32 width, u32 height) {
     if (linear_) linear_->reserve(width, height);
 }
 
-void CaptureSet::schedule(u32 presented) {
+bool CaptureSet::schedule(u32 presented, const TestBench& bench, const SceneStore& store) {
     // The last frame of a run (or the first frame when interactive).
     const bool lastFrame = !options_.benchmark() || presented + 1 == options_.warmup + options_.frames;
     pngDue_ = png_ && lastFrame && !pngTaken_;
+
+    if (!manifestPending_ || !store.instanceCount()) return true;
+    manifestPending_ = false; // One attempt per run, even across a bench switch or a failed write.
+    const char* name = bench.getName();
+    matclass::Manifest manifest;
+    manifest.source = std::string("phosphor --export-class-manifest (") + name + ")";
+    manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + name, "app", store));
+    const auto& path = options_.exportClassManifest;
+    if (!writeFile(path, matclass::serialize(manifest))) {
+        LOG_ERROR("Failed to write %s", path.c_str());
+        return false;
+    }
+    LOG_INFO("Class manifest written to %s (%zu material classes)", path.c_str(), manifest.scenes[0].classes.size());
+    return true;
 }
 
 bool CaptureSet::linearNeedsFinalPipelines() const {
     return linear_ && CAPTURE_SIGNALS[options_.captureLinearSignal].finalPipelines;
 }
 
-void CaptureSet::prepareFrame(const FrameObservation& frame, const CaptureScene& scene) {
-    const glm::vec3 eye = scene.eye, front = scene.camera.getFront(), up = scene.camera.getUp();
+void CaptureSet::prepareFrame(const RenderView& frame, const CaptureScene& scene) {
+    if (!reference_ && !linear_) return;
+    const auto eye = glm::make_vec3(frame.constants.cameraPosition);
+    const auto front = scene.camera.getFront(), up = scene.camera.getUp();
     if (reference_) {
-        ShadowPasses::Frame producers;
-        producers.slot = frame.slot;
-        producers.index = frame.index;
-        producers.width = frame.width;
-        producers.height = frame.height;
-        producers.constants = scene.constants;
         ReferenceCamera camera;
         std::memcpy(camera.position, glm::value_ptr(eye), 12);
         std::memcpy(camera.direction, glm::value_ptr(front), 12);
@@ -102,11 +115,11 @@ void CaptureSet::prepareFrame(const FrameObservation& frame, const CaptureScene&
         camera.width = frame.width;
         camera.height = frame.height;
         camera.fovYRadians = scene.camera.getFovY();
-        camera.nearPlane = scene.camera.getNear();
+        camera.nearPlane = frame.nearPlane;
         camera.farPlane = 0;
-        camera.jitterPixels[0] = frame.jitter[0];
-        camera.jitterPixels[1] = frame.jitter[1];
-        reference_->prepareFrame(producers, camera, scene.lights, scene.environment, scene.store, directLighting_);
+        camera.jitterPixels[0] = frame.jitterPixels[0];
+        camera.jitterPixels[1] = frame.jitterPixels[1];
+        reference_->prepareFrame(frame, camera, scene.lights, scene.environment, scene.store, directLighting_);
     }
     if (!linear_) return;
     std::string metadata;
@@ -129,12 +142,12 @@ void CaptureSet::prepareFrame(const FrameObservation& frame, const CaptureScene&
         metadata = document.dump();
     } else if (options_.temporalScript) {
         std::array<float, 16> view{}, projection{};
-        std::memcpy(view.data(), scene.constants.view, sizeof(scene.constants.view));
-        std::memcpy(projection.data(), glm::value_ptr(scene.unjitteredViewProjection), sizeof(float) * 16);
+        std::memcpy(view.data(), frame.constants.view, sizeof(frame.constants.view));
+        std::memcpy(projection.data(), frame.unjitteredVP, sizeof(float) * 16);
         const nlohmann::json document = {
             {"schema", "phosphor.dynamic-lighting-capture.v1"}, {"frame", frame.index}, {"view", frame.view},
             {"signal", options_.captureLinearSignal}, {"width", frame.width}, {"height", frame.height},
-            {"scene_time", scene.time}, {"camera_cut", frame.cameraCut}, {"scene_epoch", scene.sceneEpoch},
+            {"scene_time", scene.time}, {"camera_cut", frame.cut}, {"scene_epoch", frame.scene},
             {"signal_epoch", scene.signalEpoch}, {"shader_generation", pipelines_.generation()},
             {"camera", {{"position", {eye.x, eye.y, eye.z}}, {"view", view}, {"unjittered_view_projection", projection}}}};
         metadata = document.dump();
@@ -183,7 +196,7 @@ void CaptureSet::bind(MetalGraphExecutor& executor) {
     if (linear_) linear_->bindFrame(executor);
 }
 
-bool CaptureSet::submitted(const FrameObservation& frame) {
+bool CaptureSet::submitted(const RenderView& frame) {
     if (pngDue_) pngTaken_ = true;
     bool written = true;
     const u64 captureFrame = frame.presented / options_.settledReference;
@@ -194,7 +207,7 @@ bool CaptureSet::submitted(const FrameObservation& frame) {
     return written;
 }
 
-bool CaptureSet::writeSequenceFrame(const FrameObservation& frame, u64 captureFrame) {
+bool CaptureSet::writeSequenceFrame(const RenderView& frame, u64 captureFrame) {
     context_.waitIdle();
     char name[64];
     std::snprintf(name, sizeof(name), "frame-%06llu.png", static_cast<unsigned long long>(captureFrame));
@@ -204,10 +217,10 @@ bool CaptureSet::writeSequenceFrame(const FrameObservation& frame, u64 captureFr
     std::ostringstream metadata;
     metadata << "{\"frame\":" << captureFrame << ",\"submitted_frame\":" << frame.presented
              << ",\"reference_samples\":" << options_.settledReference << ",\"view\":" << frame.view
-             << ",\"camera_cut\":" << (frame.cameraCut ? "true" : "false")
+             << ",\"camera_cut\":" << (frame.cut ? "true" : "false")
              << ",\"history_reset\":" << (frame.historyValid ? "false" : "true")
              << ",\"input_width\":" << frame.width << ",\"input_height\":" << frame.height << ",\"jitter\":["
-             << frame.jitter[0] << "," << frame.jitter[1] << "]}\n";
+             << frame.jitterPixels[0] << "," << frame.jitterPixels[1] << "]}\n";
     if (writeFile(path.string(), metadata.str())) return image;
     LOG_ERROR("Failed to write %s", path.string().c_str());
     return false;
@@ -239,11 +252,19 @@ void CaptureSet::gpuFrameTime(u64 frame, float ms) {
 }
 
 bool CaptureSet::finish() {
+    bool passed = true;
     if (png_ && !pngTaken_) {
         LOG_ERROR("No frame captured");
-        return false;
+        passed = false;
+    } else if (!options_.capturePath.empty()) {
+        passed = png_->writePng(options_.capturePath);
     }
-    return options_.capturePath.empty() || png_->writePng(options_.capturePath);
+    if (manifestPending_) {
+        LOG_ERROR("--export-class-manifest: no scene instance to export");
+        passed = false;
+    }
+    if (!options_.debugHotReloadPath.empty()) passed &= checkHotReload(pipelines_.stats().reloads);
+    return passed;
 }
 
 bool CaptureSet::checkHotReload(u32 reloads) const {

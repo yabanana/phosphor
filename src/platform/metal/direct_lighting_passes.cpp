@@ -39,7 +39,7 @@ struct DirectLightingPasses::Impl {
     ShadowPasses& shadow;
     const bool traceMotion=[](){const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_MOTION_READBACK");return value&&std::strcmp(value,"1")==0;}();
     std::array<rg::BufferRef,3> motionTraceRefs{};
-    LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);LocalLightScene lightScene;HistoryRegistry history;ShadowPasses::Frame frame;
+    LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);LocalLightScene lightScene;HistoryRegistry history;RenderView frame;
     di::EmissiveDomainTracker emissiveDomain;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
@@ -216,7 +216,7 @@ struct DirectLightingPasses::Impl {
                      double(pixels*sizeof(GPULobeGuide))/(1024.0*1024.0),static_cast<unsigned long long>(pixels),sizeof(GPULobeGuide),mask);
         }
     }
-    void prepare(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const ShadowPasses::Frame& f){
+    void prepare(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const RenderView& f){
         frame=f;lightScene.rebuild(g,s,l);reserve(std::max<size_t>(1,lightScene.lights.size()),u64(f.backingWidth)*f.backingHeight);
         auto& slot=slots[f.slot];const size_t n=lightScene.lights.size();
         // F15.1: guide buffer and the producers specialised by the feature union (all-lobes pipelines while they compile;
@@ -436,7 +436,7 @@ DirectLightingPasses::DirectLightingPasses(MetalContext& c, PipelineCache& p, co
     : impl_(std::make_unique<Impl>(c, p, scene, mesh, visibility, rt, shadows, options)) {}
 DirectLightingPasses::~DirectLightingPasses()=default;
 void DirectLightingPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void DirectLightingPasses::prepareFrame(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const ShadowPasses::Frame& f){impl_->prepare(g,s,l,f);}
+void DirectLightingPasses::prepareFrame(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const RenderView& f){impl_->prepare(g,s,l,f);}
 void DirectLightingPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d){impl_->add(g,v,d);}
 void DirectLightingPasses::addMotionReadback(rg::RenderGraph& g,u32 stage){impl_->addMotionReadback(g,stage);}
 void DirectLightingPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}

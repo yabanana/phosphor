@@ -59,7 +59,7 @@ std::vector<float> probePFM(const std::filesystem::path& path){std::ifstream in(
 }
 struct ReflectionPasses::Impl {
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;DirectLightingPasses& direct;AccelerationStructures* rt;GiPasses* gi;
-    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
+    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;RenderView frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
     bool probeDirty=true,rtReflection=false,rtAO=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryRevision=0,materialRevision=0; // the changes that the scene store reported
@@ -209,7 +209,7 @@ struct ReflectionPasses::Impl {
         if(options.debugReflectionCorrupt==3)for(auto& f:slots){c.memory().release(f.testSurfaces,MemoryCategory::RayTracing);f.testSurfaces=lighting::buffer(c,pixels*sizeof(GPUDISurface),"F13 independent negative normal guides");}
         ++graphVersion;
     }
-    void prepare(const SceneStore& store, const ShadowPasses::Frame& f, const Inputs& inputs) {
+    void prepare(const SceneStore& store, const RenderView& f, const Inputs& inputs) {
         const u64 signalEpoch = inputs.signalEpoch;
         const auto& environment = inputs.sky;
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
@@ -498,7 +498,7 @@ struct ReflectionPasses::Impl {
 ReflectionPasses::ReflectionPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,d,a,g,o)){}
 ReflectionPasses::~ReflectionPasses()=default;
 void ReflectionPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ReflectionPasses::prepareFrame(const SceneStore& store, const ShadowPasses::Frame& frame, const Inputs& inputs) {
+void ReflectionPasses::prepareFrame(const SceneStore& store, const RenderView& frame, const Inputs& inputs) {
     impl_->prepare(store, frame, inputs);
 }
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}

@@ -5,9 +5,7 @@
 #include "renderer/gpu_types.h"
 #include "rendergraph/render_graph.h"
 
-#include <glm/glm.hpp>
 
-#include <array>
 #include <memory>
 #include <span>
 
@@ -31,26 +29,13 @@ class SceneStore;
 class TestBench;
 struct LaunchOptions;
 
-/// The frame being recorded or just submitted.
-struct FrameObservation {
-    u32  slot = 0;
-    u64  index = 0;
-    u32  presented = 0; // frames presented before this one
-    u32  view = 0;
-    bool cameraCut = false;
-    bool historyValid = false;
-    std::array<float, 2> jitter{};
-    u32  width = 0, height = 0; // input (render) extent
-};
+struct RenderView;
 
 /// What the captured signals and their metadata read from the frame being recorded.
 struct CaptureScene {
-    const FrameConstants&     constants;
     const Camera&             camera;
-    glm::vec3                 eye; // the rendered camera position
-    const glm::mat4&          unjitteredViewProjection;
     double                    time;
-    u64                       sceneEpoch, signalEpoch;
+    u64                       signalEpoch;
     const TestBench&          bench;
     const SceneStore&         store;
     std::span<const GPULight> lights;
@@ -71,12 +56,12 @@ public:
     /// Sizes the linear readback before the first measured frame.
     void reserveLinear(u32 width, u32 height);
 
-    /// Before the graph key: decides whether this frame is the PNG.
-    void schedule(u32 presented);
+    // Select the PNG and export the first nonempty material-class manifest, before visibility preparation.
+    [[nodiscard]] bool schedule(u32 presented, const TestBench&, const SceneStore&);
     [[nodiscard]] bool pngDue() const { return pngDue_; }
     /// The linear signal must not be drawn by a fallback pipeline.
     [[nodiscard]] bool linearNeedsFinalPipelines() const;
-    void prepareFrame(const FrameObservation& frame, const CaptureScene& scene);
+    void prepareFrame(const RenderView& frame, const CaptureScene& scene);
 
     [[nodiscard]] u64 referenceVersion() const;
     [[nodiscard]] u64 linearVersion() const;
@@ -90,7 +75,7 @@ public:
     void bind(MetalGraphExecutor& executor);
 
     /// After the submit; false when a sequence file could not be written.
-    [[nodiscard]] bool submitted(const FrameObservation& frame);
+    [[nodiscard]] bool submitted(const RenderView& frame);
     /// Call once the slot's frame has completed, before the slot is reused or the scene is reloaded.
     void slotCompleted(u32 slot);
 
@@ -101,13 +86,12 @@ public:
     /// --gpu-capture-over-ms.
     void gpuFrameTime(u64 frame, float ms);
 
-    /// End of the run, GPU idle: writes the PNG; false when it is missing or cannot be written.
+    /// After GPU idle, finish all requested outputs and the hot reload check.
     [[nodiscard]] bool finish();
-    /// --debug-hot-reload: exact check of the captured frame; true on PASS.
-    [[nodiscard]] bool checkHotReload(u32 reloads) const;
 
 private:
-    [[nodiscard]] bool writeSequenceFrame(const FrameObservation& frame, u64 captureFrame);
+    [[nodiscard]] bool checkHotReload(u32 reloads) const;
+    [[nodiscard]] bool writeSequenceFrame(const RenderView& frame, u64 captureFrame);
 
     MetalContext&         context_;
     PipelineCache&        pipelines_;
@@ -121,6 +105,7 @@ private:
     rg::TextureRef pngSourceRef_;
     bool pngDue_ = false;
     bool pngTaken_ = false;
+    bool manifestPending_;
 };
 
 } // namespace phosphor

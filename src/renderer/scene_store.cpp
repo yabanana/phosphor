@@ -2440,6 +2440,15 @@ u64 SceneStore::csrRebuildCount() const { return impl_->csrRebuilds_; }
 std::span<const GPUDeltaRecord> SceneStore::instanceDeltas() const { return impl_->instChanges_.records; }
 std::span<const GPUDeltaRecord> SceneStore::materialDeltas() const { return impl_->matChanges_.records; }
 std::span<const GPUDeltaRecord> SceneStore::extensionDeltas() const { return impl_->extChanges_.records; }
+bool SceneStore::instanceGeometryChanged() const {
+    const auto& s = stats();
+    return s.structure || s.fullInstances || s.instanceRecords || s.dirtyRoots || !motionSlots().empty();
+}
+
+bool SceneStore::worldsChanged() const {
+    return instanceGeometryChanged() || stats().fullNodes || stats().nodeRecords;
+}
+
 bool SceneStore::materialsChanged() const {
     const SceneSyncStats& st = impl_->stats_;
     return st.fullMaterials || st.fullExtensions || !impl_->matChanges_.records.empty() || !impl_->extChanges_.records.empty();

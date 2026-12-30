@@ -18,7 +18,7 @@ public:
         u64 signalEpoch;             // changes with all that a signal depends on, also where its history does not restart for it
     };
     /// Decides the frame's active signals and starts their histories.
-    void prepareFrame(const ShadowPasses::Frame&,const FrameInputs&);
+    void prepareFrame(const RenderView&,const FrameInputs&);
     /// Frames the signal's history of the current view holds, counting this one (1 = reset now).
     [[nodiscard]] u32 historyFrames(u32 signal)const;
     /// Declares the filters of the prepared frame's active signals.  `signals` is indexed by DENOISE_SIGNAL_*; an inactive one is returned

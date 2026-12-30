@@ -32,7 +32,7 @@ struct ShadowPasses::Impl {
     AccelerationStructures* rt;
     LaunchOptions options; ShadowSettings settings; SolarPassPlan plan;
     std::unique_ptr<RtConsumer> sunConsumer;
-    Frame frame{}; GPUShadowParams params{}; MTL::GPUAddress paramsAddress=0;
+    RenderView frame{}; GPUShadowParams params{}; MTL::GPUAddress paramsAddress=0;
     std::array<pipe::PipelineHandle,PassCount> kernels{};
     pipe::PipelineHandle transmitIndexed, transmitMesh;
     // F15.1 (ticket 22): the overflow receiver prepass alpha-tests the base colour slot through its texture transform; a scene with
@@ -213,10 +213,10 @@ struct ShadowPasses::Impl {
         d.functions={"","shadow_transmit_mesh","shadow_transmit_fragment"};d.mesh.meshThreads=128;transmitMesh=pipelines.request(d,loading);
     }
     bool transmitReady()const{return pipelines.isFinal(transmitIndexed)||pipelines.available(transmitIndexed);}
-    void prepare(const SceneStore& store,std::span<const GPULight> lights,const Frame& f) {
+    void prepare(const SceneStore& store,std::span<const GPULight> lights,const RenderView& f) {
         frame=f;reserve(store.slotCapacity(),f.backingWidth,f.backingHeight);
         if(plan.visibility)solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
-        if(store.stats().structure || store.stats().fullInstances || !store.instanceDeltas().empty() || !store.motionSlots().empty() || !store.dirtyRoots().empty())++casterRevision;
+        if (store.instanceGeometryChanged()) ++casterRevision;
         if(store.materialsChanged())++materialRevision;
         if(cachedPipelineGeneration!=pipelines.generation()) {
             cachedPipelineGeneration=pipelines.generation();++materialRevision; // a reloaded alpha test changes the casters too
@@ -493,7 +493,7 @@ struct ShadowPasses::Impl {
 ShadowPasses::ShadowPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* rt,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,rt,o)){impl_->zeroPipeline=p.request(lighting::kernel("lighting_zero"));}
 ShadowPasses::~ShadowPasses()=default;
 void ShadowPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ShadowPasses::prepareFrame(const SceneStore& s,std::span<const GPULight> l,const Frame& f){impl_->prepare(s,l,f);}
+void ShadowPasses::prepareFrame(const SceneStore& s,std::span<const GPULight> l,const RenderView& f){impl_->prepare(s,l,f);}
 void ShadowPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d){impl_->add(g,v,d);}
 void ShadowPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
 rg::BufferRef ShadowPasses::surfaces()const{return impl_->surfaceRef;}

@@ -19,7 +19,7 @@ struct GiPasses::Impl {
     enum Pass { Trace,Classify,Blend,Resolve,Cache,Candidates,Temporal,Spatial,Shade,CheckClear,CheckNegative,Check,ResolveBack,ResolveBackAll,Count };
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;AccelerationStructures& rt;ShadowPasses& shadow;DirectLightingPasses& direct;LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);
     ProbeGridConfig config;std::unique_ptr<ProbeGrid> oracle;
-    ShadowPasses::Frame frame;GPUProbeGridParams params{};GPUProbeTraceExtra extra{};
+    RenderView frame;GPUProbeGridParams params{};GPUProbeTraceExtra extra{};
     MTL::GPUAddress paramsAddress=0,extraAddress=0,checkAddress=0;
     GPUGiCheckParams checkParams{};pipe::PipelineHandle checkClear{},checkKernel{},checkNegative{};rg::BufferRef checkRef{};
     std::array<pipe::PipelineHandle,Count> kernels{};
@@ -92,11 +92,11 @@ struct GiPasses::Impl {
     void reserve(u64 capacity){if(capacity<=pixels)return;pixels=capacity;
         for(auto& f:slots){for(auto* b:{f.fresh,f.spatial})c.memory().release(b,MemoryCategory::RayTracing);f.fresh=lighting::buffer(c,(plan.slot.giReservoirs>0?pixels:1)*sizeof(GPUGiReservoir),"GI candidate reservoirs");f.spatial=lighting::buffer(c,(plan.slot.giReservoirs>1?pixels:1)*sizeof(GPUGiReservoir),"GI spatial reservoirs");}
         releaseViews();++graphVersion;}
-    void prepare(const GpuScene& g, const SceneStore& s, const ShadowPasses::Frame& f,
+    void prepare(const GpuScene& g, const SceneStore& s, const RenderView& f,
                  const GiEnvironment& environment, u64 allLightEpoch) {
         frame=f;reserve(u64(f.backingWidth)*f.backingHeight);
         if(atlasValid){std::swap(previousIrr,nextIrr);std::swap(previousDist,nextDist);}
-        if(s.stats().structure||s.stats().fullInstances||!s.instanceDeltas().empty()||!s.motionSlots().empty()||!s.dirtyRoots().empty())++sceneRevision;
+        if (s.instanceGeometryChanged()) ++sceneRevision;
         if(s.materialsChanged())++materialRevision;
         const GeometrySignal geometry{f.scene,sceneRevision,rt.geometryRevision()};
         if(!(geometry==lastGeometry)){++geometryGeneration;lastGeometry=geometry;}
@@ -170,7 +170,7 @@ struct GiPasses::Impl {
 GiPasses::GiPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,AccelerationStructures& a,ShadowPasses& sh,DirectLightingPasses& d,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,a,sh,d,o)){}
 GiPasses::~GiPasses()=default;
 void GiPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void GiPasses::prepareFrame(const GpuScene& scene, const SceneStore& store, const ShadowPasses::Frame& frame,
+void GiPasses::prepareFrame(const GpuScene& scene, const SceneStore& store, const RenderView& frame,
                             const GiEnvironment& environment, u64 lightEpoch) {
     impl_->prepare(scene, store, frame, environment, lightEpoch);
 }

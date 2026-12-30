@@ -22,7 +22,6 @@
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 23
 #include "platform/metal/transparency_passes.h" // F16 ticket 09a
 #include "platform/metal/gpu_memory.h"
-#include "platform/metal/async_compute_probe.h"
 #include "platform/metal/debug_overlays.h"
 #include "platform/metal/graph_debug_passes.h"
 #include "platform/metal/memory_pressure.h"
@@ -35,6 +34,7 @@
 #include "platform/metal/scenario_passes.h"
 #include "platform/metal/shader_reloader.h"
 #include "platform/metal/scene_renderer.h"
+#include "platform/metal/shadow_passes.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/post_processor.h"
@@ -54,7 +54,6 @@
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
-#include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
 #include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_dump.h"
@@ -244,8 +243,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     context_->setFramesInFlight(options_.framesInFlight);
     context_->setFeedbackDiagnostics(options_.feedbackDelayMs, options_.feedbackFailFrame);
     graphExecutor_ = std::make_unique<MetalGraphExecutor>(*context_, pipelines_.get());
-    if (options_.debugGraphTransients) graphDebug_ = std::make_unique<GraphDebugPasses>(*context_, *pipelines_);
-    if (options_.debugAsyncCompute) asyncProbe_ = std::make_unique<AsyncComputeProbe>(*context_, *pipelines_);
+    if (options_.debugGraphTransients || options_.debugAsyncCompute)
+        graphDebug_ = std::make_unique<GraphDebugPasses>(*context_, *pipelines_, options_);
     if (options_.debugGpuCost > 0) {
         knownCost_ = std::make_unique<KnownCostPass>(*context_, *pipelines_, options_.debugGpuCost);
     }
@@ -494,15 +493,9 @@ void Engine::run() {
     }
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
-    if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
     if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
     if (!finishF16Oit()) exitCode_ = 1;
     if (!captures_->finish()) exitCode_ = 1;
-    if (!options_.exportClassManifest.empty() && !classManifestExported_) {
-        LOG_ERROR("--export-class-manifest: no scene instance to export");
-        exitCode_ = 1;
-    }
-    if (!options_.debugHotReloadPath.empty() && !captures_->checkHotReload(pipelines_->stats().reloads)) exitCode_ = 1;
 }
 
 bool Engine::step() {
@@ -1080,7 +1073,7 @@ void Engine::fillMemoryInfo() {
     m.pressureEvents = pressure_->eventCount();
 }
 
-void Engine::prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment) {
+void Engine::prepareLighting(const RenderView& frame, const GiEnvironment& environment) {
     shadows_->prepareFrame(*store_, lights_, frame);
     if (directLighting_) {
         const u64 guideActivations = directLighting_->guideActivations();
@@ -1277,7 +1270,15 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     glm::mat4 projected = unjittered;
     applyRasterJitter(&projected[0][0], &unjittered[0][0], temporal.jitter[0], temporal.jitter[1], renderWidth,
                       renderHeight);
-    FrameConstants constants{};
+    RenderView rendered{.slot = frame.slot, .index = frame.index, .presented = presentedFrames_,
+                        .view = viewIndex, .scene = sceneEpoch_,
+                        .width = renderWidth, .height = renderHeight,
+                        .backingWidth = backing.width, .backingHeight = backing.height,
+                        .cut = viewCameraCut, .explicitCut = history.cut == ViewHistory::Cut::Explicit,
+                        .reset = scriptedReset, .historyValid = temporal.historyValid != 0,
+                        .nearPlane = nearPlane, .jitterPixels = {temporal.jitter[0], temporal.jitter[1]}};
+    std::memcpy(rendered.unjitteredVP, temporal.currentViewProjection, sizeof(rendered.unjitteredVP));
+    auto& constants = rendered.constants;
     std::memcpy(constants.viewProjection, &projected[0][0], sizeof(constants.viewProjection));
     std::memcpy(constants.view, &view[0][0], sizeof(constants.view));
     constants.cameraPosition[0] = camPos.x;
@@ -1289,7 +1290,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     constants.exposure = effectiveExposure;
     constants.frameIndex = static_cast<u32>(frame.index);
 
-    captures_->schedule(presentedFrames_);
 
     // F5.2/F5.5: the motion table of this frame and the cull parameters.
     std::array<float, SCENE_MOTION_CLASSES * 2> motionSinCos;
@@ -1312,7 +1312,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
     if (wholeUpload != WholeUploadNone) recorder_.frameFlags |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && isCheckFrame(presentedFrames_, options_.debugMeshlets);
-    const bool lobeGuideCheckFrame = directLighting_ && isCheckFrame(presentedFrames_, options_.debugLobeGuide);
     const TransparentListFacts transparent = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (mesh_) {
         const MeshRenderer::FrameParams mp{
@@ -1328,17 +1327,7 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     const auto sky = sceneLighting_.environment(atmosphere_ ? &atmosphere_->environment() : nullptr);
     // Probe readiness can report a compilation failure before the manifest is written.
     const bool useSkyBackground = reflections_ && reflections_->ready();
-    if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_->instanceCount() > 0) {
-        // F15.2 (ticket 21): the feature-class manifest of the scene the app runs (one scene entry, family "app"); the generator takes it
-        // as one more `manifest` input of shaders/material_classes.def.
-        classManifestExported_ = true;
-        const auto* name = run_->bench().getName();
-        matclass::Manifest manifest;
-        manifest.source = std::string("phosphor --export-class-manifest (") + name + ")";
-        manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + name, "app", *store_));
-        if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
-            LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
-    }
+    if (!captures_->schedule(presentedFrames_, run_->bench(), *store_)) exitCode_ = 1;
     if (visibility_) {
         VisibilityRenderer::Frame resolve{
             .slot = frame.slot,
@@ -1348,7 +1337,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
         if (useSkyBackground) resolve.background = sky.lighting.skyRadiance;
         visibility_->prepareFrame(resolve, *store_, temporal, constants, lights_);
     }
-    const bool rtCheckFrame = rt_ && isCheckFrame(presentedFrames_, options_.debugRt);
     if (rt_) {
         if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {
             const auto& vertices = gpuScene_->vertices();
@@ -1371,46 +1359,13 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
                                               .lights = lights_, .sky = sky.lighting.skyRadiance, .slotCapacity = store_->slotCapacity()});
     if (captures_->linearNeedsFinalPipelines()) pipelines_->waitAllFinal();
     if (shadows_) {
-        ShadowPasses::Frame sf;
-        sf.slot = frame.slot;
-        sf.index = frame.index;
-        sf.view = viewIndex;
-        sf.scene = sceneEpoch_;
-        sf.width = renderWidth;
-        sf.height = renderHeight;
-        sf.backingWidth = backing.width;
-        sf.backingHeight = backing.height;
-        sf.cut = viewCameraCut;
-        sf.explicitCut = history.cut == ViewHistory::Cut::Explicit;
-        sf.reset = scriptedReset || (atmosphere_ && atmosphere_->clockReset());
-        sf.constants = constants;
-        sf.nearPlane = nearPlane;
-        std::memcpy(sf.unjitteredVP, &unjittered[0][0], sizeof(sf.unjitteredVP));
-        sf.jitterPixels = {temporal.jitter[0], temporal.jitter[1]};
-        prepareLighting(sf, sky.lighting);
+        rendered.reset = scriptedReset || (atmosphere_ && atmosphere_->clockReset());
+        prepareLighting(rendered, sky.lighting);
     }
     ForwardFrameInputs::bind(*renderer_, mesh_.get(), visibility_.get(), directLighting_.get());
-    const FrameObservation observation{.slot = frame.slot,
-                                       .index = frame.index,
-                                       .presented = presentedFrames_,
-                                       .view = viewIndex,
-                                       .cameraCut = viewCameraCut,
-                                       .historyValid = temporal.historyValid != 0,
-                                       .jitter = {temporal.jitter[0], temporal.jitter[1]},
-                                       .width = renderWidth,
-                                       .height = renderHeight};
-    captures_->prepareFrame(observation,
-                            {.constants = constants,
-                             .camera = camera,
-                             .eye = camPos,
-                             .unjitteredViewProjection = unjittered,
-                             .time = step.now,
-                             .sceneEpoch = sceneEpoch_,
-                             .signalEpoch = surfaceEpochs_.signal(),
-                             .bench = run_->bench(),
-                             .store = *store_,
-                             .lights = lights_,
-                             .environment = sky.reference()});
+    captures_->prepareFrame(rendered, {.camera = camera, .time = step.now, .signalEpoch = surfaceEpochs_.signal(),
+                                       .bench = run_->bench(), .store = *store_, .lights = lights_,
+                                       .environment = sky.reference()});
     if (!visibility_ && renderer_->usingFallback())
         recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();
@@ -1432,7 +1387,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     captures_->beginGpuFrame(presentedFrames_, frame.index);
 
     if (graphDebug_) graphDebug_->beginFrame(frame.slot);
-    if (asyncProbe_) asyncProbe_->beginFrame(frame.slot);
     const Clock::time_point s5 = Clock::now();
     if (options_.ui) {
         PH_ZONE("UI");
@@ -1444,7 +1398,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
     captures_->bind(*graphExecutor_);
     if (graphDebug_) graphDebug_->bind(*graphExecutor_, frame.slot);
     if (scenario_) scenario_->bind(*graphExecutor_, frame.index);
-    if (asyncProbe_) asyncProbe_->bind(*graphExecutor_, frame.slot);
     if (rt_) rt_->bindResources(*graphExecutor_);
     const auto bind = [this](const auto& module) {
         if (module) module->bindFrame(*graphExecutor_);
@@ -1465,8 +1418,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
         bind(post_);
         graphExecutor_->execute(frame);
     }
-    if (graphDebug_) graphDebug_->frameEncoded(frame.slot, frame.index);
-    if (asyncProbe_) asyncProbe_->frameEncoded(frame.slot, frame.index);
     lastCpuCommands_ = renderer_->cpuCommands();
 
     const Clock::time_point s7 = Clock::now();
@@ -1481,17 +1432,12 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
                                              .ui = toMs(s6 - s5), .graph = toMs(s7 - s6), .submit = toMs(s8 - s7),
                                              .bytes = sceneBytes, .commands = lastCpuCommands_, .wholeUpload = wholeUpload});
     }
-    const CheckFrame check{.scene = checkScene,
-                           .rt = rtCheckFrame,
-                           .lobeGuide = lobeGuideCheckFrame,
-                           .reflections = graphKey_.reflectionReady,
-                           .cull = cullParams,
-                           .motionSinCos = motionSinCos.data()};
-    if (!checks_->submitted(observation, check)) exitCode_ = 1;
+    if (!checks_->submitted(rendered, checkScene ? &cullParams : nullptr, motionSinCos.data(), graphKey_.reflectionReady))
+        exitCode_ = 1;
     if (post_) post_->finishFrame(&unjittered[0][0]);
     if (mesh_) viewHistory_.publish(viewIndex, eye, &projected[0][0]);
-    if (meshletCheckFrame && !checks_->checkMeshlets(observation, hiz)) exitCode_ = 1;
-    if (!captures_->submitted(observation)) exitCode_ = 1;
+    if (meshletCheckFrame && !checks_->checkMeshlets(rendered, hiz)) exitCode_ = 1;
+    if (!captures_->submitted(rendered)) exitCode_ = 1;
     // F4.1: no overlap between consecutive frames on the GPU.
     if (options_.gpuTimingSerial) context_->waitIdle();
     PH_FRAME_MARK;
@@ -1655,7 +1601,7 @@ void Engine::declareFrameGraph() {
 
     // F2.6: seed -> reduce (async queue) -> consume, declared before Forward so
     // the async pass can overlap it.
-    if (asyncProbe_) asyncProbe_->addProducers(frameGraph_);
+    if (graphDebug_) graphDebug_->addProducers(frameGraph_);
     if (knownCost_) knownCost_->addToGraph(frameGraph_);
     if (graphKey_.imageblockProbe) imageblockProbe_->addToGraph(frameGraph_, width, height);
 
@@ -1752,7 +1698,6 @@ void Engine::declareFrameGraph() {
             });
     }
 
-    if (asyncProbe_) asyncProbe_->addConsumer(frameGraph_);
     if (graphDebug_) graphDebug_->addToGraph(frameGraph_);
 
     if (captures_->writesPng()) {
@@ -1866,9 +1811,9 @@ void Engine::buildFrameGraph() {
         recorder_.configurePasses(timestamps_->plan(), frameGraph_.passes());
         tracyGpu_.configure(timestamps_->plan(), timestamps_->tickNs(), mach_absolute_time());
     }
-    if (graphDebug_) graphDebug_->onCompiled(frameGraph_, graphExecutor_->compiled());
+    if (options_.debugGraphTransients) graphDebug_->onCompiled(frameGraph_, graphExecutor_->compiled());
     if (scenario_) scenario_->onCompiled(frameGraph_, graphExecutor_->compiled());
-    if (asyncProbe_) asyncProbe_->onCompiled(frameGraph_, graphExecutor_->compiled());
+    if (options_.debugAsyncCompute) graphDebug_->onAsyncCompiled(frameGraph_, graphExecutor_->compiled());
     const Traffic traffic = estimateBandwidth(frameGraph_, graphExecutor_->compiled()).total;
     {
         const CompiledGraph& c = graphExecutor_->compiled();

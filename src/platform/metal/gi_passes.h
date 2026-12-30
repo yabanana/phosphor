@@ -15,7 +15,7 @@ public:
     GiPasses(MetalContext&,PipelineCache&,SceneRenderer&,AccelerationStructures&,ShadowPasses&,DirectLightingPasses&,const LaunchOptions&);
     ~GiPasses();
     void loadScene(const GpuScene&,const SceneStore&);
-    void prepareFrame(const GpuScene&, const SceneStore&, const ShadowPasses::Frame&, const GiEnvironment&, u64 lightEpoch);
+    void prepareFrame(const GpuScene&, const SceneStore&, const RenderView&, const GiEnvironment&, u64 lightEpoch);
     void addToGraph(rg::RenderGraph&);
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] rg::TextureRef irradiance() const;

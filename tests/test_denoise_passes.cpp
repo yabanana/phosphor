@@ -46,7 +46,7 @@ class Rig final : rg::PassContext {
         frame.height = frame.backingHeight = 12; // not a whole number of tiles
         frame.unjitteredVP[0] = 1;
     }
-    ShadowPasses::Frame        frame;
+    RenderView        frame;
     DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .signalEpoch = 1};
     DenoisePasses              passes;
 

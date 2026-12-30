@@ -34,7 +34,7 @@ class SceneStore;
 class ShadowPasses;
 class VisibilityRenderer;
 struct BenchReport;
-struct FrameObservation;
+struct RenderView;
 struct LaunchOptions;
 struct MeshletCheckResult;
 
@@ -61,15 +61,6 @@ struct CheckedModules {
     const ECS*              ecs = nullptr;
 };
 
-/// What the checks of a submitted frame read beside its observation.  The flags are the frames on which the readbacks were
-/// requested while recording.
-struct CheckFrame {
-    bool scene = false, rt = false, lobeGuide = false;
-    bool reflections = false; // the reflection passes were recorded
-    const GPUCullParams& cull;
-    const float* motionSinCos;
-};
-
 /// The --debug-* checks of a run: each reads a frame back, prints its line and counts.  They may wait for the GPU and never
 /// change what a later frame draws.  A false return is a failed check.
 class SelfChecks {
@@ -82,9 +73,11 @@ public:
     SelfChecks& operator=(const SelfChecks&) = delete;
 
     /// After the submit: scene, particles, opaque depth, decals, lobe guide, RT, visibility and post curves, in this order.
-    [[nodiscard]] bool submitted(const FrameObservation& frame, const CheckFrame& check);
+    /// Only a scheduled scene readback receives the reference culling parameters.
+    [[nodiscard]] bool submitted(const RenderView& frame, const GPUCullParams* sceneCheck,
+                                 const float* motionSinCos, bool reflections);
     /// After the Hi-Z history of the frame is published: `history` is what the line reports.
-    [[nodiscard]] bool checkMeshlets(const FrameObservation& frame, const HistoryRegistry::View& history);
+    [[nodiscard]] bool checkMeshlets(const RenderView& frame, const HistoryRegistry::View& history);
     /// The lighting checks of frame `frameIndex`, which used `slot` and has completed.
     [[nodiscard]] bool slotCompleted(u32 slot, u64 frameIndex);
 
@@ -99,11 +92,11 @@ private:
     struct Tally {
         u32 checks = 0, failures = 0;
     };
-    [[nodiscard]] bool checkScene(const FrameObservation& frame, const CheckFrame& check);
+    [[nodiscard]] bool checkScene(const RenderView& frame, const GPUCullParams& cull, const float* motionSinCos);
     [[nodiscard]] bool checkParticles(u32 presented);
     [[nodiscard]] bool checkOpaqueDepth(u32 presented);
-    [[nodiscard]] bool checkDecals(const FrameObservation& frame, const float* motionSinCos);
-    [[nodiscard]] bool checkRayTracing(const FrameObservation& frame);
+    [[nodiscard]] bool checkDecals(const RenderView& frame, const float* motionSinCos);
+    [[nodiscard]] bool checkRayTracing(const RenderView& frame);
     [[nodiscard]] bool checkVisibility();
 
     MetalContext&        context_;

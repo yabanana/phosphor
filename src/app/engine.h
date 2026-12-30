@@ -9,7 +9,6 @@
 #include "platform/metal/display_output.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
-#include "platform/metal/shadow_passes.h"
 #include "imgui/ui_panels.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/render_graph.h"
@@ -21,7 +20,6 @@
 #include "testbench/bench_run.h"
 
 #include <SDL3/SDL_scancode.h>
-#include <glm/glm.hpp>
 
 #include <array>
 #include <chrono>
@@ -35,6 +33,8 @@ namespace phosphor {
 
 class CaptureSet;
 class SelfChecks;
+class ShadowPasses;
+struct RenderView;
 class ECS;
 class GpuScene;
 class KnownCostPass;
@@ -46,7 +46,6 @@ class ParticlePasses;
 class DecalPasses;
 class ScenarioPasses;
 class GraphDebugPasses;
-class AsyncComputeProbe;
 class DebugOverlays;
 class ImGuiRenderer;
 class MetalContext;
@@ -150,7 +149,7 @@ private:
     };
     /// Simulate and render one frame; nothing if none was presented.
     [[nodiscard]] std::optional<FrameCost> frame(float measuredDt);
-    void prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment);
+    void prepareLighting(const RenderView& frame, const GiEnvironment& environment);
     /// One iteration of the main loop; false when the run is over.
     bool step();
     /// Read the prepared modules' versions. Return zero on reuse, or the compilation time in ms.
@@ -227,8 +226,7 @@ private:
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<MetalGraphExecutor>  graphExecutor_;
-    std::unique_ptr<GraphDebugPasses>    graphDebug_; // --debug-graph-transients
-    std::unique_ptr<AsyncComputeProbe>   asyncProbe_;  // --debug-async-compute
+    std::unique_ptr<GraphDebugPasses>    graphDebug_; // transient aliasing and async compute checks
     std::unique_ptr<KnownCostPass>       knownCost_;   // --debug-gpu-cost (F4.1)
     // F16 section: oit members begin
     std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
@@ -282,7 +280,6 @@ private:
     ViewHistory viewHistory_;
     u32 shaderGeneration_ = ~u32{0};
 
-    bool                        classManifestExported_ = false; // --export-class-manifest (F15.2): written once, after the first scene sync
     std::chrono::steady_clock::time_point launch_;
     bool                        neverArrivesLogged_ = false; // F16.46 (WP UNION) review round 4 (R4-2): once per episode
     float                       startupPipelinesMs_ = 0.0f;

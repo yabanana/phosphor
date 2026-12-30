@@ -3076,3 +3076,43 @@ TEST_CASE("lighting worlds: one slot table agrees bitwise with the independent b
     w.store.clear();
     compare(0);
 }
+
+TEST_CASE("lighting worlds: a static table survives a clean sync, movement and missed uploads invalidate it") {
+    World w;
+    const auto root = w.add(1);
+    const auto child = w.child(root, 0, {3, 0, 0});
+    std::array<float, SCENE_MOTION_CLASSES * 2> phases;
+    std::vector<float> cache, reference;
+    const auto check = [&](double time, bool changed) {
+        w.frame();
+        motionSinCosTable(time, phases.data());
+        CHECK(w.store.worldsChanged() == changed);
+        const auto& s = w.store.stats();
+        const bool previousSignal = s.structure || s.fullInstances || !w.store.instanceDeltas().empty() ||
+                                    !w.store.motionSlots().empty() || !w.store.dirtyRoots().empty();
+        CHECK(w.store.instanceGeometryChanged() == previousSignal);
+        if (cache.empty() || w.store.worldsChanged()) w.store.evaluateWorlds(phases, cache);
+        referenceWorlds(w.store, phases.data(), reference);
+        REQUIRE(cache.size() == reference.size());
+        CHECK(std::memcmp(cache.data(), reference.data(), cache.size() * sizeof(float)) == 0);
+    };
+    w.frame(); // scene load
+    check(0, false);
+    check(1, false);
+    w.move(child, {4, 0, 0});
+    check(2, true);
+    check(3, false);
+    w.move(root, {2, 0, 0});
+    w.frame(); // lost drawable
+    REQUIRE(w.store.stats().hasGpuWork());
+    w.store.requestFullUpload();
+    check(4, true);
+    CHECK_FALSE(w.store.stats().instancesOrMaterialsChanged);
+    check(5, false);
+    w.addMotion(root);
+    check(6, true);
+    check(7, true);
+    w.ecs.removeComponent<MotionComponent>(root);
+    check(8, true);
+    check(9, false);
+}

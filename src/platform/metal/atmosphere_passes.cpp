@@ -84,7 +84,7 @@ struct AtmospherePasses::Impl {
         u64 recordedIndex=0;bool recorded=false;
     };
     std::array<Slot,METAL_FRAMES_IN_FLIGHT> slots{};
-    ShadowPasses::Frame frame;
+    RenderView frame;
     GPUAtmosphereParams atmosphereParams{};GPUFogParams fogParams{};GPUCloudParams cloudParams{};
     MTL::GPUAddress atmosphereAddress=0,fogAddress=0,cloudAddress=0;
     // What the passes depend on besides the options and the extent of the frame.
@@ -229,7 +229,7 @@ struct AtmospherePasses::Impl {
         environmentValue.continuousCelestialUpdate=!celestial.reset;
         return atmosphereDirectionalLights(atmosphere,celestial,groundReference());
     }
-    void prepare(const ShadowPasses::Frame& f,u64 geometry,u64 material) {
+    void prepare(const RenderView& f,u64 geometry,u64 material) {
         if(!lightingPrepared)throw std::logic_error("F14 prepareLighting must precede scene/volume preparation");
         if(f.slot>=slots.size()||f.view>=views.size()||!f.width||!f.height||f.index==std::numeric_limits<u64>::max())throw std::invalid_argument("Invalid F14 frame/view or completion timeline");
         auto& slot=slots[f.slot];if(slot.recorded&&c.frameEvent()->signaledValue()<=slot.recordedIndex)throw std::logic_error("F14 frame slot still GPU-owned");
@@ -639,7 +639,7 @@ AtmospherePasses::AtmospherePasses(MetalContext& c,PipelineCache& p,SceneRendere
     :impl_(std::make_unique<Impl>(c,p,s,d,a,g,sh,o)){}
 AtmospherePasses::~AtmospherePasses()=default;
 std::array<GPULight,2> AtmospherePasses::prepareLighting(double seconds){return impl_->lighting(seconds);}
-void AtmospherePasses::prepareFrame(const ShadowPasses::Frame& f,u64 geometry,u64 material){impl_->prepare(f,geometry,material);}
+void AtmospherePasses::prepareFrame(const RenderView& f,u64 geometry,u64 material){impl_->prepare(f,geometry,material);}
 rg::TextureRef AtmospherePasses::addToGraph(rg::RenderGraph& g,rg::TextureRef hdr,rg::TextureRef depth){return impl_->add(g,hdr,depth);}
 void AtmospherePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
 u64 AtmospherePasses::version()const{return impl_->graphVersion;}

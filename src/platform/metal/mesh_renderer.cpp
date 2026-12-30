@@ -1,4 +1,5 @@
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/argument_table.h"
 #include "options/launch_options.h"
 #include "renderer/feature_serve.h"
 
@@ -33,20 +34,6 @@
 namespace phosphor {
 
 namespace {
-
-NS::String* str(const char* s) { return NS::String::string(s, NS::UTF8StringEncoding); }
-
-MTL4::ArgumentTable* newTable(MTL::Device* device, u32 buffers, u32 textures, const char* label) {
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(buffers);
-    if (textures) d->setMaxTextureBindCount(textures);
-    d->setLabel(str(label));
-    MTL4::ArgumentTable* t = device->newArgumentTable(d, &error);
-    d->release();
-    if (!t) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return t;
-}
 
 pipe::PipelineDesc kernelDesc(const char* function) {
     pipe::PipelineDesc d;
@@ -120,7 +107,6 @@ MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, cons
     kBCount_    = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_COUNT));
     kBScan_     = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_SCAN));
     kBWrite_    = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_WRITE));
-    MTL::Device* device = context_.device();
     {
         pipe::PipelineDesc d;
         d.kind      = pipe::PipelineKind::Render;
@@ -128,14 +114,14 @@ MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, cons
         d.functions = {"hiz_view_vs", "hiz_view_fs", ""};
         d.output(0, rg::Format::BGRA8Srgb);
         hizView_      = pipelines_.request(d);
-        hizViewTable_ = newTable(device, 1, 1, "Hi-Z view arguments");
+        hizViewTable_ = newArgumentTable(context_.device(), 1, 1, "Hi-Z view arguments");
         hizViewParams_ = context_.memory().newBuffer(sizeof(GPUHiZParams), MTL::ResourceStorageModeShared,
                                                      MemoryCategory::Other, "Hi-Z view parameters");
     }
-    candTable_     = newTable(device, MB_BIND_COUNT, 0, "Meshlet candidates arguments");
-    bTable_        = newTable(device, MB_BIND_COUNT, 0, "Meshlet B arguments");
-    drawTables_[0] = newTable(device, MR_BIND_COUNT, 1, "Meshlet phase A arguments");
-    drawTables_[1] = newTable(device, MR_BIND_COUNT, 1, "Meshlet phase B arguments");
+    candTable_     = newArgumentTable(context_.device(), MB_BIND_COUNT, 0, "Meshlet candidates arguments");
+    bTable_        = newArgumentTable(context_.device(), MB_BIND_COUNT, 0, "Meshlet B arguments");
+    drawTables_[0] = newArgumentTable(context_.device(), MR_BIND_COUNT, 1, "Meshlet phase A arguments");
+    drawTables_[1] = newArgumentTable(context_.device(), MR_BIND_COUNT, 1, "Meshlet phase B arguments");
     // The pyramid exists in every mesh-path mode (frustum/off bind it without
     // reading it, so the object shader's texture slot is always valid).
     hizViews_[0] = std::make_unique<HiZBuilder>(context_, pipelines_, hizBackend_);

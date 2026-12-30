@@ -19,7 +19,7 @@ public:
         std::array<float, 3> sky;
         bool subsurfaceWalk;
     };
-    void prepareFrame(const SceneStore&, const ShadowPasses::Frame&, const Inputs&);
+    void prepareFrame(const SceneStore&, const RenderView&, const Inputs&);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the lobe transport and composite kernels prepareFrame serves for the
     /// pipeline union `target` (a held delta's, Engine::f16UnionOwnersReady) and, on the custom denoiser path, the specular denoiser's lobe
     /// kernels; whether each is ready (PipelineCache::gateReady).

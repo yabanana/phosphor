@@ -436,6 +436,10 @@ public:
     /// extension records, deltas or full copies): the single "material
     /// revision" test of every consumer that caches material-dependent state.
     [[nodiscard]] bool materialsChanged() const;
+    // Shadow and GI revisions include procedural motion even on a sync without uploads.
+    [[nodiscard]] bool instanceGeometryChanged() const;
+    // The full CPU table also depends on child-local transforms.
+    [[nodiscard]] bool worldsChanged() const;
     [[nodiscard]] std::span<const GPUDeltaRecord> nodeDeltas() const;
     [[nodiscard]] std::span<const GPUDeltaRecord> motionDeltas() const;
     [[nodiscard]] const SceneSyncStats& stats() const;
