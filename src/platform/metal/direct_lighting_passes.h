@@ -3,16 +3,17 @@
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/shadow_passes.h"
 #include "renderer/gpu_types.h"
+#include "renderer/forward_frame_inputs.h"
 #include "rendergraph/render_graph.h"
 #include <memory>
 namespace phosphor {
 class DirectLightingPasses {
 public:
-    DirectLightingPasses(MetalContext&,PipelineCache&,SceneRenderer&,MeshRenderer&,VisibilityRenderer&,AccelerationStructures*,
-                         ShadowPasses&,const LaunchOptions&);
+    DirectLightingPasses(MetalContext&, PipelineCache&, const SceneRenderer&, const MeshRenderer&, VisibilityRenderer&,
+                         AccelerationStructures*, ShadowPasses&, const LaunchOptions&);
     ~DirectLightingPasses();
     void loadScene(const GpuScene&,const SceneStore&);
-    void prepareFrame(const GpuScene&,const SceneStore&,std::span<const GPULight>,const ShadowPasses::Frame&);
+    void prepareFrame(const GpuScene&,const SceneStore&,std::span<const GPULight>,const RenderView&);
     void addToGraph(rg::RenderGraph&,rg::TextureRef visibility,rg::TextureRef depth);
     // Diagnostic only, enabled by PHOSPHOR_DIAGNOSTIC_MOTION_READBACK=1.
     // Stage0 after compute,1 after indexed MRT,2 immediately before F13 input.
@@ -33,6 +34,7 @@ public:
     /// F15.1 (ticket 06): the per-pixel lobe guide (invalid ref when the scene union is 0: nothing is allocated).  The
     /// ref is the final version of the frame (after the guide kernel, the indexed receivers and the pack pass).
     [[nodiscard]] rg::BufferRef lobeGuideRef() const;
+    [[nodiscard]] ForwardFrameInputs::Guide receiverGuide() const;
     /// True when this frame's guide was written by the producers specialised for the scene's feature union (not by a
     /// base-pipeline fallback while they compile): mirrored by GPUDIParams::flags DI_LOBE_GUIDE_VALID.
     [[nodiscard]] bool lobeGuideValid() const;
@@ -48,9 +50,6 @@ public:
     /// change.  A growth of an existing guide (a resize) is not an activation.
     [[nodiscard]] u64 guideActivations() const;
     [[nodiscard]] u64 lastGuideActivationBytes() const;
-    /// F15.1 (ticket 17, RT tier): before prepareFrame, whether the volumetric-subsurface walk is effective (DI then leaves the diffuse of the weight share of
-    /// volumetric pixels, for the delta lights, to the walk: GPUDIParams::flags DI_SSS_WALK).
-    void setSubsurfaceWalk(bool active);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the guide producers (both guide forms the target may take), the ReSTIR or cluster lobe
     /// kernels and the target receiver.  Whether each is ready (PipelineCache::gateReady).

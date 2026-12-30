@@ -47,10 +47,6 @@ int testBenchCount() {
 // Factory
 // ---------------------------------------------------------------------------
 
-std::unique_ptr<TestBench> createTestBench(TestBenchType type) {
-    return createTestBench(type, TestBenchParams{});
-}
-
 std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchParams& params) {
     switch (type) {
         case TestBenchType::TorusDemo:   return std::make_unique<TorusDemo>();

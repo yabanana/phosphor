@@ -72,7 +72,7 @@ std::array<float, 16> orbitView(u32 frame) {
 GPUParticleParams paramsOf(const std::array<float, 16>& view, u32 capacity) {
     GPUParticleParams p{};
     p.capacity = capacity;
-    fillParticleOrderParams(p, view.data(), 0.05f);
+    fillParticleOrderParams(p, view.data(), 0.05f, ParticleOrderMode::Sorted);
     return p;
 }
 
@@ -378,7 +378,7 @@ TEST_CASE("F16 32 e: fillParticleOrderParams writes four words and nothing else"
     const GPUParticleParams   before = control.params(4096u, 77u);
     const std::array<float, 16> view{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
     GPUParticleParams           after = before;
-    fillParticleOrderParams(after, view.data(), 0.05f);
+    fillParticleOrderParams(after, view.data(), 0.05f, ParticleOrderMode::Sorted);
     CHECK(after.viewRow[0] == -3.0f);
     CHECK(after.viewRow[1] == -7.0f);
     CHECK(after.viewRow[2] == -11.0f);
@@ -398,7 +398,7 @@ TEST_CASE("F16 32 e: fillParticleOrderParams writes four words and nothing else"
 
     GPUParticleParams withFlag = before;
     withFlag.flags = PARTICLE_PARAM_GI;
-    fillParticleOrderParams(withFlag, view.data(), 0.05f);
+    fillParticleOrderParams(withFlag, view.data(), 0.05f, ParticleOrderMode::Sorted);
     CHECK(withFlag.flags == (PARTICLE_PARAM_GI | PARTICLE_PARAM_SORT));
 }
 

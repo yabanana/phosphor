@@ -305,3 +305,41 @@ TEST_CASE("RT proxy does not mistake glTF fallback white for active emission") {
     CHECK(result.selections[0].level == RtProxyLevel::R10);
     CHECK(result.proxyTriangles < result.fullTriangles);
 }
+
+TEST_CASE("RT proxy: live promotion matches protected mesh membership, including invalid references") {
+    std::array<GPUMaterial, 7> materials{};
+    materials[0].emissiveTex = 3;
+    materials[1].alphaCutoff = 0.1f;
+    materials[2].flags = MATERIAL_FLAG_BLEND;
+    materials[3].emissive[1] = -0.5f;
+    materials[4].emissive[0] = std::numeric_limits<float>::quiet_NaN();
+    materials[5].emissive[2] = std::numeric_limits<float>::infinity();
+    materials[6].emissive[0] = -0.0f;
+    RtProxyGeometry geometry;
+    geometry.selections.resize(2);
+    std::array<GPUInstance, 3> users{};
+    CHECK_FALSE(geometry.needsPromotion({}, materials));
+    for (u32 mask = 0; mask < 8; ++mask) {
+        geometry.manifestApplied = mask & 4;
+        geometry.selections[0].level = mask & 1 ? RtProxyLevel::R10 : RtProxyLevel::Full;
+        geometry.selections[1].level = mask & 2 ? RtProxyLevel::R50 : RtProxyLevel::Full;
+        for (u32 pair = 0; pair < 24 * 24; ++pair) {
+            for (u32 i = 0; i < 2; ++i) {
+                const u32 item = i ? pair / 24 : pair % 24;
+                users[i].meshIndex = item / 8;
+                users[i].materialIndex = item % 8;
+            }
+            users[2] = users[0]; // repeated mesh, including a possible invalid mesh or material
+            bool expected = false;
+            for (const auto& user : users) {
+                const auto m = user.materialIndex;
+                const bool protectedMaterial = m != 0 && m != 6;
+                if (user.meshIndex < 2 && (mask & (1u << user.meshIndex)) && protectedMaterial)
+                    expected = true;
+            }
+            CAPTURE(mask);
+            CAPTURE(pair);
+            CHECK(geometry.needsPromotion(users, materials) == (expected && geometry.manifestApplied));
+        }
+    }
+}

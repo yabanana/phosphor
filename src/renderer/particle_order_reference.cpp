@@ -24,12 +24,13 @@ ParticleOrderMode particleOrderMode(bool particleSort) {
     return particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
 }
 
-void fillParticleOrderParams(GPUParticleParams& params, const float view[16], float nearPlane) {
+void fillParticleOrderParams(GPUParticleParams& params, const float view[16], float nearPlane, ParticleOrderMode mode) {
     params.viewRow[0] = -view[2];
     params.viewRow[1] = -view[6];
     params.viewRow[2] = -view[10];
     params.viewRow[3] = -view[14];
     params.nearPlane = nearPlane;
+    if (mode == ParticleOrderMode::Identity) return;
     params.sortSlices = PARTICLE_SORT_SLICES;
     params.flags |= PARTICLE_PARAM_SORT;
 }

@@ -9,7 +9,6 @@
 #include "platform/metal/transparency_passes.h" // F16 ticket 33b: the particle draw
 #include "renderer/particle_step_control.h"
 #include "renderer/scene_store.h" // F16 ticket 35a: slotCapacity
-#include "scene/camera.h"
 #include "testbench/testbench.h"
 
 #include <memory>
@@ -47,36 +46,6 @@ void Engine::syncF16Particles(float dt) {
     }
     // F16 ticket 33b: the first run-time emitter activates the pool (a counted structure change): its reservation from this frame on.
     if (particles_->capacity() != mesh_->particleCapacity()) mesh_->setParticleCapacity(particles_->capacity());
-}
-
-void Engine::prepareF16Particles(u32 slot, u64 frameIndex) {
-    if (particles_ && particles_->present()) particles_->prepareFrame(slot, frameIndex);
-}
-
-void Engine::setF16ParticleView(const FrameConstants& constants) {
-    if (particles_) particles_->setOrderView(constants.view, camera_->getNear());
-}
-
-void Engine::prepareF16ParticleLighting(const GiEnvironment& environment) {
-    // F16 ticket 35a: the frame's lights (after the scene sync, the atmosphere's sun included), the declared environment and the slot
-    // capacity of the sun ray's rtTrace, before prepareFrame writes the step constants.
-    if (particles_) particles_->setLightingFrame(lights_, environment.skyRadiance, store_->slotCapacity());
-}
-
-bool Engine::f16ParticleLightingWanted() const {
-    // F16 ticket 35b (the 35a review's item 2): engine.cpp evaluates the declared environment for prepareF16ParticleLighting only while
-    // this frame's sync found a lit emitter (setLightingFrame does nothing otherwise).
-    return particles_ && particles_->litScene();
-}
-
-void Engine::bindF16Particles() {
-    if (particles_ && particles_->present()) particles_->bindFrame(*graphExecutor_);
-}
-
-// Ticket 34: the matrix the depth was rendered with (jitter included), the active region (the copy is backing-sized); the guide exists
-// with the shadow module.
-void Engine::prepareF16ParticleCollision(const FrameConstants& constants, u32 renderWidth, u32 renderHeight) {
-    if (particles_) particles_->setCollisionCamera(constants.viewProjection, renderWidth, renderHeight, shadows_ != nullptr);
 }
 
 void Engine::addF16ParticlePasses() {

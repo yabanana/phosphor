@@ -14,7 +14,6 @@
 #include "renderer/scene_store.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/cull_math.h"
-#include "renderer/transform_reference.h"
 #include "rendergraph/pass_context.h"
 #include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
@@ -60,12 +59,12 @@ std::vector<float> probePFM(const std::filesystem::path& path){std::ifstream in(
 }
 struct ReflectionPasses::Impl {
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;DirectLightingPasses& direct;AccelerationStructures* rt;GiPasses* gi;
-    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
+    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;RenderView frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
     bool probeDirty=true,rtReflection=false,rtAO=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryRevision=0,materialRevision=0; // the changes that the scene store reported
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
-    std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
+    ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
     std::array<MTL::GPUAddress,6> captureAddress{},rasterCaptureAddress{};std::array<MTL::GPUAddress,ProbeMips> filterAddress{};MTL::GPUAddress rawValidateAddress=0;
@@ -85,7 +84,7 @@ struct ReflectionPasses::Impl {
     std::array<MTL::Texture*,6> faceViews{};std::array<MTL::Texture*,ProbeMips> mipViews{};
     MTL::Buffer *probeMetadata=nullptr,*probeFault=nullptr,*staticSlots=nullptr,*dummyBuffer=nullptr;
     MTL::PixelFormat probeFormat=MTL::PixelFormatRGBA16Float;rg::Format graphProbeFormat=rg::Format::RGBA16Float;
-    struct Draw {GPUMeshInfo mesh;u32 staticIndex;CullClass cull;};std::vector<Draw> draws;std::vector<u32> staticIDs;std::vector<GPUMeshInfo> geometry;std::vector<MeshLocalBounds> geometryBounds;std::vector<float> probeWorlds;
+    struct Draw {GPUMeshInfo mesh;u32 staticIndex;CullClass cull;};std::vector<Draw> draws;std::vector<u32> staticIDs;std::vector<GPUMeshInfo> geometry;std::vector<MeshLocalBounds> geometryBounds;
     struct Slot {
         MTL::Buffer *samples=nullptr,*metadata=nullptr,*errors=nullptr,*testSurfaces=nullptr;bool customUsed=false;u32 expected=0;
         std::array<MTL4::ArgumentTable*,8> sampleTables{};std::array<MTL4::ArgumentTable*,6> captureTables{};
@@ -98,7 +97,6 @@ struct ReflectionPasses::Impl {
     rg::BufferRef receivers{};rg::TextureRef motion{};
     rg::TextureRef residual{},base{},depth{},specular{},ao{},distance{},filteredIndirect{},output{},rawRef{},filteredRef{},dummyTexRef{},sssGain{};
     std::array<rg::TextureRef,4> selected{}; // indexed by DENOISE_SIGNAL_*: what the composite reads, filtered or raw
-    bool sssWalk=false; // F15.1 (ticket 17, RT tier): the walk's gain target feeds the composite's diffuse factor
     std::array<rg::TextureRef,6> faceRef{};std::array<rg::TextureRef,ProbeMips> mipRef{};
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),direct(d),rt(a),gi(g),options(o),sourceFlags(reflectionSourceFlags(o)),work(reflectionWork(o.reflections,o.ao!=AoMode::Off,sourceFlags)),denoise(c,p,o){
@@ -162,8 +160,7 @@ struct ReflectionPasses::Impl {
     bool capturingRT() const { return capturePipeline != pipe::INVALID_PIPELINE && capturePipeline == capturePipelines.ray; }
 
     bool updateProbePlacement(const SceneStore& store){
-        if(!store.motionSlots().empty()&&!frame.motionSinCosValid)throw std::logic_error("Probe bounds require the capture frame motion phases");
-        referenceWorlds(store,frame.motionSinCos.data(),probeWorlds);
+        const auto probeWorlds = scene.worldMatrices();
         std::optional<ReflectionProbeBounds> bounds;
         if(options.reflectionCaptureProbe&&!capturingRT()){
             if(!staticIDs.empty())bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds,staticIDs);
@@ -212,7 +209,9 @@ struct ReflectionPasses::Impl {
         if(options.debugReflectionCorrupt==3)for(auto& f:slots){c.memory().release(f.testSurfaces,MemoryCategory::RayTracing);f.testSurfaces=lighting::buffer(c,pixels*sizeof(GPUDISurface),"F13 independent negative normal guides");}
         ++graphVersion;
     }
-    void prepare(const SceneStore& store,const ShadowPasses::Frame& f,u64 signalEpoch){
+    void prepare(const SceneStore& store, const RenderView& f, const Inputs& inputs) {
+        const u64 signalEpoch = inputs.signalEpoch;
+        const auto& environment = inputs.sky;
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
@@ -245,7 +244,8 @@ struct ReflectionPasses::Impl {
             const bool placementChanged=(probePlacementDirty||(capturingRT()&&!store.motionSlots().empty()))?updateProbePlacement(store):false;
             if(placementChanged||(options.reflectionCaptureProbe&&(lastSignalEpoch!=signalEpoch||recordsChanged))||lastPipelineGeneration!=p.generation()){
                 if(!probeDirty)++graphVersion;probeDirty=true;probe.generation=++probeGeneration;}
-            lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
+            lastSignalEpoch = signalEpoch;
+            lastPipelineGeneration = p.generation();
         }
         params={};std::memcpy(params.viewProjection,f.constants.viewProjection,64);const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
@@ -287,7 +287,9 @@ struct ReflectionPasses::Impl {
         composeParams={f.width,f.height,f.backingWidth,f.backingHeight,0,{0,options.debugReflectionCorrupt,0},{environment[0],environment[1],environment[2]},0};
         if(gi&&options.gi!=GiMode::Off)composeParams.flags|=REFLECT_COMPOSE_GI;if(custom)composeParams.flags|=REFLECT_COMPOSE_CUSTOM;
         if(options.directLighting!=DirectLightingMode::Legacy)composeParams.flags|=REFLECT_COMPOSE_DI;
-        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;if(sssWalk&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_SSS;if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_PROBES;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;
+        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;
+        if (inputs.subsurfaceWalk && lobeKernels) composeParams.flags |= REFLECT_COMPOSE_SSS;
+        if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_PROBES;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;
         if(gi&&gi->backAvailable())composeParams.flags|=REFLECT_COMPOSE_GI_BACK;
         composeAddress=lighting::upload(c,composeParams);
         if(work.preComposite){
@@ -496,9 +498,9 @@ struct ReflectionPasses::Impl {
 ReflectionPasses::ReflectionPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,d,a,g,o)){}
 ReflectionPasses::~ReflectionPasses()=default;
 void ReflectionPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ReflectionPasses::prepareFrame(const SceneStore& s,const ShadowPasses::Frame& f,u64 epoch){impl_->prepare(s,f,epoch);}
-void ReflectionPasses::setEnvironment(std::array<float,3> sky){impl_->environment=sky;}
-void ReflectionPasses::setSubsurfaceWalk(bool active){impl_->sssWalk=active;}
+void ReflectionPasses::prepareFrame(const SceneStore& store, const RenderView& frame, const Inputs& inputs) {
+    impl_->prepare(store, frame, inputs);
+}
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}
 rg::TextureRef ReflectionPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef base,rg::TextureRef depth){return impl_->add(g,base,depth);}
 void ReflectionPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
@@ -536,7 +538,7 @@ bool ReflectionPasses::ready() const {
     if(o.ao!=AoMode::Off&&!i.p.compute(i.gtao))return false;if(o.ao==AoMode::RTAO&&i.rt&&!i.p.compute(i.rtao))return false;
     if(o.debugLighting&&!i.p.compute(i.checker))return false;return o.lightingDenoise==LightingDenoiseMode::Off||i.denoise.ready();}
 rg::TextureRef ReflectionPasses::hitDistance()const{return impl_->distance;}rg::TextureRef ReflectionPasses::rawSpecular()const{return impl_->specular;}rg::TextureRef ReflectionPasses::rawAO()const{return impl_->ao;}
-rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
+rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}
 rg::TextureRef ReflectionPasses::filteredIndirectDiffuse()const{return impl_->filteredIndirect;}
 std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{return impl_->denoise.completedCheckpoint(slot,signal);}
 const char* ReflectionPasses::probeSource()const{

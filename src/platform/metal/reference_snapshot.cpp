@@ -16,7 +16,7 @@ struct ReferenceSnapshot::Impl {
     std::vector<GPUVertex> vertices;std::vector<u32> indices;std::vector<GPUMeshInfo> meshes;std::vector<ReferenceTexture> textures;
     struct Slot {MTL::Buffer *instances=nullptr,*materials=nullptr,*lights=nullptr,*emitters=nullptr,*vertices=nullptr,*surfaces=nullptr;u32 instanceCount=0,materialCount=0,lightCount=0;bool recorded=false,capturedSurfaces=false;u64 frame=0;ReferenceCamera camera{};GiEnvironment environment{};std::vector<GPULight> punctual;std::vector<GPUMaterialExtRecord> extensions;};
     std::array<Slot,3> slots{};u32 slot=0;u64 graphVersion=1;bool done=false,requested=false;
-    DirectLightingPasses* direct=nullptr;ShadowPasses::Frame frame{};
+    DirectLightingPasses* direct=nullptr;
     rg::BufferRef instanceRef{},materialRef{},lightRef{},emitterRef{},vertexRef{},surfaceRef{};
     Impl(MetalContext& context,SceneRenderer& r,const std::string& d,u64 capture,AccelerationStructures* a):c(context),renderer(r),rt(a),destination(d),captureFrame(capture){}
     ~Impl(){c.waitIdle();for(auto& s:slots)for(auto* b:{s.instances,s.materials,s.lights,s.emitters,s.vertices,s.surfaces})c.memory().release(b,MemoryCategory::RayTracing);}
@@ -25,8 +25,8 @@ struct ReferenceSnapshot::Impl {
         for(auto& s:slots){for(auto* b:{s.instances,s.materials,s.lights,s.emitters,s.vertices,s.surfaces})c.memory().release(b,MemoryCategory::RayTracing);s.instances=lighting::buffer(c,std::max<u64>(1,store.slotCapacity())*sizeof(GPUInstance),"Reference WORLD instances",true);s.materials=lighting::buffer(c,std::max<size_t>(1,store.materials().size())*sizeof(GPUMaterial),"Reference materials",true);s.vertices=lighting::buffer(c,std::max<size_t>(1,g.vertices().size())*sizeof(GPUVertex),"Reference current raster geometry",true);s.lights=s.emitters=s.surfaces=nullptr;s.recorded=false;}
         ++graphVersion;
     }
-    void prepare(const ShadowPasses::Frame& f,ReferenceCamera camera,std::span<const GPULight> lights,const GiEnvironment& environment,const SceneStore& store,DirectLightingPasses* di){
-        const bool was=requested;requested=!done && f.index==captureFrame;slot=f.slot;frame=f;direct=di;
+    void prepare(const RenderView& f,ReferenceCamera camera,std::span<const GPULight> lights,const GiEnvironment& environment,const SceneStore& store,DirectLightingPasses* di){
+        const bool was=requested;requested=!done && f.index==captureFrame;slot=f.slot;direct=di;
         if(was!=requested)++graphVersion;
         // Battery attempt 4 (F16.46, rule O7): the capture frame's witness, light and emitter buffers were created at that frame, inside the
         // measured frames of a late rig (particles-lit-sun-late: 'Reference primary material witnesses').  The slot the capture frame records
@@ -41,7 +41,7 @@ struct ReferenceSnapshot::Impl {
     }
     // The capture's per-frame buffers for this frame: the witnesses exactly its extent (the snapshot pass copies the whole buffer), the
     // lights and emitters at least its light count (copied by count); another one is released (deferred) and replaced.
-    void reserve(Slot& s,const ShadowPasses::Frame& f,DirectLightingPasses* di){
+    void reserve(Slot& s,const RenderView& f,DirectLightingPasses* di){
         const auto ensure=[&](MTL::Buffer*& b,u64 bytes,const char* label,bool exact){if(!bytes||(b&&(exact?b->length()==bytes:b->length()>=bytes)))return;c.memory().release(b,MemoryCategory::RayTracing);b=lighting::buffer(c,bytes,label,true);};
         if(di)ensure(s.surfaces,u64(f.width)*f.height*sizeof(GPUDISurface),"Reference primary material witnesses",true);
         const u32 lightCount=di?di->lightCount():0;
@@ -67,7 +67,7 @@ struct ReferenceSnapshot::Impl {
 ReferenceSnapshot::ReferenceSnapshot(MetalContext& c,SceneRenderer& r,const std::string& d,u64 frame,AccelerationStructures* a):impl_(std::make_unique<Impl>(c,r,d,frame,a)){}
 ReferenceSnapshot::~ReferenceSnapshot()=default;
 void ReferenceSnapshot::loadScene(const GpuScene& g,const SceneStore& s,const MetalTextureManager& t){impl_->load(g,s,t);}
-void ReferenceSnapshot::prepareFrame(const ShadowPasses::Frame& f,ReferenceCamera camera,std::span<const GPULight> l,
+void ReferenceSnapshot::prepareFrame(const RenderView& f,ReferenceCamera camera,std::span<const GPULight> l,
                                      const GiEnvironment& environment,const SceneStore& s,DirectLightingPasses* d){
     impl_->prepare(f,camera,l,environment,s,d);
 }

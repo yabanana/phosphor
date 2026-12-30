@@ -33,7 +33,7 @@ void TransparencyPasses::prepareSunRay(u32 slot) {
     // trace resources exist); drawEncoded() implies both RT pipelines final, so createSunRayTables made the tables.
     if (rt_ == nullptr || !drawEncoded()) return;
     // F16 ticket 15a2: a pending shader reload can commit after requestLit made the tables (the capture frame's
-    // PipelineCache::waitAllFinal drains between prepareF16Transparency and bindF16Transparency, engine.cpp): remake them for
+    // PipelineCache::waitAllFinal drains between prepareF16Transparency and TransparencyPasses::bindFrame): remake them for
     // the pipeline objects this frame encodes (RtRenderConsumer::createTables is a no-op while they are current).
     const LitPipelines* pair = servedLitPipelines(); // F16.46 (WP UNION)
     createSunRayTables(pair);

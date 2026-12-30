@@ -83,7 +83,7 @@ public:
                       u32 backingHeight, float mipBias);
     /// Only while present(): the pass (and the snapshot with --debug-decals).
     void addToGraph(rg::RenderGraph& graph);
-    /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
+    /// Rebind after graph compilation. Does nothing while the pass is absent.
     void bindFrame(MetalGraphExecutor& executor);
     /// The counter of `slot`'s previous frame (the frame completed): tiles_touched_last.  F16 ticket 38b1 (R28): a slot whose frame had the pass
     /// and whose MEASURED frame set the meshlet overflow word (`meshletOverflow`) adds 1 to `unapplied_overflow_frames_total`.  Since ticket

@@ -535,7 +535,7 @@ bool laneOk(const std::string& lane, const std::string& rawCmake) {
                       "if(atmosphere_&&options_.fog)transparency_->setFogSource(atmosphere_.get(),"
                       "options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH);"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
+    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){"),
                      {"params.sunCsm=transparency_->sunCsm();", "params.fog=transparency_->fogRows();", "transparency_->prepareFrame(facts,params);"}))
         return false;
     return countOf(lane, "setFogSource(") == 1 && countOf(rawCmake, "    src/platform/metal/transparency_passes_fog.cpp\n") == 1 &&

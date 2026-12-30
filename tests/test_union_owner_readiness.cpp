@@ -516,7 +516,8 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: each owner runs the portable body (its
     const std::string scene = sourceOf("src/platform/metal/scene_renderer.cpp");
     CHECK(occurrences(scene, "if(forwardEncoded_){constpipe::PipelineHandleserved=featurePipelines_.serve(") == 1u);
     CHECK(occurrences(scene, "featurePipelines_.requestServed(pipelines_,genericOnly_?1000u:variantIndex_,pipelineUnion_,forwardDesc);") == 1u);
-    CHECK(occurrences(sourceOf("src/app/engine.cpp"), "renderer_->setForwardEncoded(!options_.visibility);") == 1u);
+    CHECK(occurrences(sourceOf("src/app/engine.cpp"), "renderer_=std::make_unique<SceneRenderer>(*context_,*pipelines_,options_);") == 1u);
+    CHECK(occurrences(scene, "forwardEncoded_(!options.visibility)") == 1u);
     const std::string mesh = sourceOf("src/platform/metal/mesh_renderer.cpp"); // the mesh path's ICB fallback: never on the visibility path
     CHECK(occurrences(mesh, "if(phase==MESHLET_PHASE_A&&!options_.visibility){constu32fallback=scene_.encodeFallbackClass(enc,c);") == 1u);
     CHECK(occurrences(sourceOf("src/app/engine.cpp"), "if(!scenario_&&!mesh_)frameGraph_.addPass(\"Forward\",PassType::Raster,") == 1u);

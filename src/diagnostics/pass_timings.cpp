@@ -35,6 +35,8 @@ void PassTimings::configure(const rg::TimingPlan& plan, std::span<const rg::Pass
         const rg::TimedUnit& src = plan.units[i];
         Unit& dst                = units_[i];
         dst.name      = src.name;
+        if (src.name == "RT instances" || src.name == "RT TLAS") dst.rt = RtUnit::Update;
+        if (src.name.starts_with("RT probe ")) dst.rt = RtUnit::Probe;
         dst.queue     = src.queue == rg::Queue::AsyncCompute ? "async" : "graphics";
         dst.dramBytes = src.dramBytes;
         for (const u32 pass : src.passes) {
@@ -50,25 +52,36 @@ void PassTimings::configure(const rg::TimingPlan& plan, std::span<const rg::Pass
     measuredSpan_.clear();
 }
 
-void PassTimings::addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured) {
-    float sum      = 0.0f;
-    bool  anyValid = false;
+PassTimings::RtTimes PassTimings::addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured) {
+    RtTimes rt;
+    float sum = 0;
+    bool anyValid = false;
     for (u32 u = 0; u < units_.size(); ++u) {
         Unit& unit = units_[u];
-        unit.window[windowHead_] = valid[u] ? ms[u] : kNaN;
-        if (valid[u]) {
-            sum += ms[u];
-            anyValid = true;
+        const float value = valid[u] ? ms[u] : kNaN;
+        unit.window[windowHead_] = value;
+        if (!measured) continue;
+        measuredMs_.push_back(value);
+        if (!valid[u]) continue;
+        sum += value;
+        anyValid = true;
+        if (unit.rt == RtUnit::Update) {
+            rt.update += value;
+            ++rt.updateParts;
+        } else if (unit.rt == RtUnit::Probe) {
+            rt.probe += value;
+            rt.probeValid = true;
         }
     }
     spanWindow_[windowHead_] = frameSpanMs;
     windowHead_              = (windowHead_ + 1) % kWindow;
     windowCount_             = std::min(windowCount_ + 1, kWindow);
 
-    if (!measured) return;
-    for (u32 u = 0; u < units_.size(); ++u) measuredMs_.push_back(valid[u] ? ms[u] : kNaN);
-    measuredSum_.push_back(anyValid ? sum : kNaN);
-    measuredSpan_.push_back(frameSpanMs >= 0.0f ? frameSpanMs : kNaN);
+    if (measured) {
+        measuredSum_.push_back(anyValid ? sum : kNaN);
+        measuredSpan_.push_back(frameSpanMs >= 0.0f ? frameSpanMs : kNaN);
+    }
+    return rt;
 }
 
 PassTimings::UnitStats PassTimings::rolling(u32 unit) const {

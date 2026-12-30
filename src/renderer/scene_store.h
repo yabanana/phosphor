@@ -122,6 +122,9 @@ struct SceneSyncStats {
     bool ownStructure = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
 
+    /// The report and panel count scene deltas separately from extension uploads.
+    [[nodiscard]] u32 deltaRecords() const { return instanceRecords + materialRecords + nodeRecords + motionRecords; }
+
     /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full
     /// buffer, structure, the motion-parent queue or dirty roots.  An unacquired iteration requests the next full upload only
     /// then: a static scene behind a hidden window never forces one (no structure change, no history reset).
@@ -269,6 +272,8 @@ public:
     [[nodiscard]] u32 instanceCount() const;
     /// Slots whose world matrix the GPU computes from a GPUMotion.
     [[nodiscard]] std::span<const u32> motionSlots() const;
+    // Evaluate the current mirror in slot order with exactly the phases sent to the GPU.
+    void evaluateWorlds(std::span<const float, SCENE_MOTION_CLASSES * 2> phases, std::vector<float>& worlds) const;
     /// CSR of children in slot space: children of slot s are
     /// childSlots()[childOffsets()[s] .. childOffsets()[s + 1]).
     [[nodiscard]] std::span<const u32> childOffsets() const; // slotCapacity() + 1
@@ -431,6 +436,10 @@ public:
     /// extension records, deltas or full copies): the single "material
     /// revision" test of every consumer that caches material-dependent state.
     [[nodiscard]] bool materialsChanged() const;
+    // Shadow and GI revisions include procedural motion even on a sync without uploads.
+    [[nodiscard]] bool instanceGeometryChanged() const;
+    // The full CPU table also depends on child-local transforms.
+    [[nodiscard]] bool worldsChanged() const;
     [[nodiscard]] std::span<const GPUDeltaRecord> nodeDeltas() const;
     [[nodiscard]] std::span<const GPUDeltaRecord> motionDeltas() const;
     [[nodiscard]] const SceneSyncStats& stats() const;

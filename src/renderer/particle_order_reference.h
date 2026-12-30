@@ -25,9 +25,8 @@ enum class ParticleOrderDirection : u8 { BackToFront, FrontToBack };
 /// The order of `--particle-sort on|off`.
 [[nodiscard]] ParticleOrderMode particleOrderMode(bool particleSort);
 
-/// Item 1 of the ticket: viewRow = minus row 2 of the column-major view (view[2], view[6], view[10], view[14]), nearPlane,
-/// sortSlices = PARTICLE_SORT_SLICES, flags |= PARTICLE_PARAM_SORT; every other word unchanged (sortNear / sortFar stay 0).
-void fillParticleOrderParams(GPUParticleParams& params, const float view[16], float nearPlane);
+/// Both modes need minus row two of the view for near culling. Only sorting sets the slice count and sort flag.
+void fillParticleOrderParams(GPUParticleParams& params, const float view[16], float nearPlane, ParticleOrderMode mode);
 
 struct ParticleOrderReference {
     std::vector<u32> order;               // pool indices, draw order

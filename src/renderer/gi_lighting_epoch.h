@@ -26,7 +26,9 @@ public:
     u64 update(std::span<const GPULight>,const GiEnvironment&,u32 sampledRadianceRevision=0);
     [[nodiscard]] u64 value()const{return epoch_;}
 private:
-    std::vector<u32> previous_;
-    u64 external_=~u64{0},epoch_=0;
+    std::vector<GPULight> previous_;
+    std::array<u32, 4> radiance_{};
+    u32 sampled_ = 0;
+    u64 external_ = 0, epoch_ = 0;
 };
 }

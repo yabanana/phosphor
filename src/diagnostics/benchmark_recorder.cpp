@@ -1,5 +1,8 @@
 #include "diagnostics/benchmark_recorder.h"
 
+#include "renderer/gpu_scene.h"
+#include "renderer/scene_store.h"
+#include <algorithm>
 #include <cstdio>
 
 namespace phosphor {
@@ -8,27 +11,41 @@ void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const Me
     firstFrame_ = firstFrame;
     lastFrame_  = firstFrame + frames - 1;
     trace_.reserve(frames, switches);
-    for (std::vector<float>* v :
-         {&scene.sim, &scene.sceneSync, &scene.prepare, &scene.ui, &scene.graph, &scene.submit, &scene.uploadBytes,
-          &scene.deltaRecords, &scene.cpuCommands, &scene.visible, &scene.culledFrustum, &scene.culledDistance,
-          &scene.culledSize, &scene.drawCommands, &meshlets.candidates, &meshlets.drawnA, &meshlets.frustum, &meshlets.cone,
-          &meshlets.historyRejected, &meshlets.drawnB, &meshlets.occludedB, &meshlets.primitives, &meshlets.emitted,
-          &meshlets.sizeCulled, &rt.tlasMs, &rt.probeMs, &rt.probeNsPerRay}) {
-        v->reserve(frames);
-    }
-    scene.fullUploadFrames.reserve(frames); // at most one per measured frame
+    cpu_.reserve(frames);
+    scene_.reserve(frames);
+    mesh_.reserve(frames);
+    tlasMs_.reserve(frames);
+    probeMs_.reserve(frames);
+    probeNsPerRay_.reserve(frames);
+    fullUploads_.reserve(frames); // at most one per measured frame
     passTimings_.reserveMeasure(frames);
     start_       = start;
     heapAtStart_ = heapUse();
 }
 
-void BenchmarkRecorder::addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown) {
+void BenchmarkRecorder::beginIteration(const pipe::PipelineStats& stats, double requestMs) {
+    frameFlags = 0;
+    if (pendingSwitch_) return;
+    requests_ = stats.requests;
+    requestMs_ = requestMs;
+    compileMs_ = stats.renderThreadCompileMs;
+}
+
+void BenchmarkRecorder::activated(u32 bench) {
+    if (started() && !pendingSwitch_) pendingSwitch_ = SwitchRecord{.fromBench = bench, .toBench = bench};
+}
+
+void BenchmarkRecorder::addFrame(FrameRecord record, const pipe::PipelineStats& stats, double requestMs) {
     record.flags = frameFlags;
-    if (shown) {
-        record.flags |= FrameBenchSwitch;
-        SwitchRecord sw = *shown;
-        sw.frame        = frameCount();
+    if (pendingSwitch_) {
+        auto& sw = *pendingSwitch_;
+        sw.pipelinesRequested = stats.requests - requests_;
+        sw.pipelineRequestMs = static_cast<float>(requestMs - requestMs_);
+        sw.renderThreadCompileMs = static_cast<float>(stats.renderThreadCompileMs - compileMs_);
+        sw.frame = frameCount();
         trace_.addSwitch(sw);
+        pendingSwitch_.reset();
+        record.flags |= FrameBenchSwitch;
     }
     trace_.addFrame(record);
 }
@@ -38,8 +55,53 @@ void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, std::span<co
     if (started()) passTimings_.reserveMeasure(static_cast<u32>(lastFrame_ - firstFrame_ + 1));
 }
 
-void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs) {
-    passTimings_.addFrame(ms, valid, spanMs, measured(frame));
+void BenchmarkRecorder::unacquired(const SceneSyncStats& sync) {
+    if (!started()) return;
+    ++unacquired_;
+    if (sync.ownStructure) ++structureChanges_;
+}
+
+void BenchmarkRecorder::submitted(const SceneSyncStats& sync, const Submission& s) {
+    cpu_.push_back({s.sim, s.sync, s.prepare, s.ui, s.graph, s.submit, static_cast<float>(s.bytes),
+                    static_cast<float>(sync.deltaRecords()), static_cast<float>(s.commands)});
+    if (sync.ownStructure) ++structureChanges_;
+    if (sync.forcedFull) ++forcedUploads_;
+    if (s.wholeUpload && fullUploads_.size() < fullUploads_.capacity())
+        fullUploads_.push_back({frameCount(), s.wholeUpload});
+}
+
+void BenchmarkRecorder::sampleScene(const SceneStore& store, const GPUSceneCounters& c, GpuDrivenMode mode) {
+    SceneSample sample{c.visible, c.culledFrustum, c.culledDistance, c.culledSize, c.drawCommands};
+    if (mode != GpuDrivenMode::On) {
+        sample.visible = store.instanceCount();
+        sample.drawCommands = static_cast<u32>(std::ranges::count_if(store.buckets(), [](const auto& b) { return b.count > 0; }));
+    }
+    scene_.push_back(sample);
+    queueOverflow_ = std::max(queueOverflow_, c.queueOverflow);
+}
+
+bool BenchmarkRecorder::sampleMeshlets(const GPUMeshletCounters& c, bool triangleCull) {
+    const u32 primitives = c.primitivesA + c.primitivesB;
+    mesh_.push_back({c.candidates, c.drawnA, c.frustum, c.cone, c.historyRejected, c.drawnB, c.occludedB,
+                     primitives, triangleCull ? c.emitted : primitives, c.sizeCulled});
+    if (c.overflow) ++overflowFrames_;
+    return c.overflow != 0;
+}
+
+void BenchmarkRecorder::sampleRt(const GPURtCounters& c) {
+    probeRays_ += c.rays;
+    alphaTests_ += c.alphaTests;
+    opaqueAlphaTests_ += c.opaqueAlphaTests;
+}
+
+void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs, std::optional<u32> rays) {
+    const auto sample = passTimings_.addFrame(ms, valid, spanMs, measured(frame));
+    if (!rays) return;
+    if (sample.updateParts == 2) tlasMs_.push_back(sample.update);
+    if (sample.probeValid && *rays) {
+        probeMs_.push_back(sample.probe);
+        probeNsPerRay_.push_back(sample.probe * 1000000.0f / static_cast<float>(*rays));
+    }
 }
 
 std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const std::vector<float>& gpuMs) {
@@ -48,54 +110,74 @@ std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const
     memory.fill(report.memory);
 
     SceneReport& sr      = report.scene;
-    sr.structureChanges  = scene.structureChanges;
-    sr.queueOverflow     = scene.queueOverflow;
-    sr.unacquiredFrames  = scene.unacquiredFrames;
-    sr.forcedFullUploads = scene.forcedFullUploads;
-    sr.fullUploadFrames  = scene.fullUploadFrames;
-    sr.uploadBytes       = summarize(scene.uploadBytes);
-    sr.deltaRecords      = summarize(scene.deltaRecords);
-    sr.visible           = summarize(scene.visible);
-    sr.culledFrustum     = summarize(scene.culledFrustum);
-    sr.culledDistance    = summarize(scene.culledDistance);
-    sr.culledSize        = summarize(scene.culledSize);
-    sr.drawCommands      = summarize(scene.drawCommands);
-    sr.cpuCommands       = summarize(scene.cpuCommands);
+    sr.structureChanges  = structureChanges_;
+    sr.queueOverflow     = queueOverflow_;
+    sr.unacquiredFrames  = unacquired_;
+    sr.forcedFullUploads = forcedUploads_;
+    sr.fullUploadFrames  = fullUploads_;
+    sr.uploadBytes       = summarize(cpu_, &CpuSample::uploadBytes);
+    sr.deltaRecords      = summarize(cpu_, &CpuSample::deltaRecords);
+    sr.visible           = summarize(scene_, &SceneSample::visible);
+    sr.culledFrustum     = summarize(scene_, &SceneSample::culledFrustum);
+    sr.culledDistance    = summarize(scene_, &SceneSample::culledDistance);
+    sr.culledSize        = summarize(scene_, &SceneSample::culledSize);
+    sr.drawCommands      = summarize(scene_, &SceneSample::drawCommands);
+    sr.cpuCommands       = summarize(cpu_, &CpuSample::commands);
 
     CpuPhasesReport& cp = report.cpuPhases;
-    cp.sim              = summarize(scene.sim);
-    cp.sceneSync        = summarize(scene.sceneSync);
-    cp.prepare          = summarize(scene.prepare);
-    cp.ui               = summarize(scene.ui);
-    cp.graph            = summarize(scene.graph);
-    cp.submit           = summarize(scene.submit);
+    cp.sim              = summarize(cpu_, &CpuSample::sim);
+    cp.sceneSync        = summarize(cpu_, &CpuSample::sync);
+    cp.prepare          = summarize(cpu_, &CpuSample::prepare);
+    cp.ui               = summarize(cpu_, &CpuSample::ui);
+    cp.graph            = summarize(cpu_, &CpuSample::graph);
+    cp.submit           = summarize(cpu_, &CpuSample::submit);
 
     MeshletReport& m  = report.meshlets;
-    m.overflowFrames  = meshlets.overflowFrames;
-    m.historyResets   = meshlets.historyResets;
-    m.candidates      = summarize(meshlets.candidates);
-    m.drawnA          = summarize(meshlets.drawnA);
-    m.frustum         = summarize(meshlets.frustum);
-    m.cone            = summarize(meshlets.cone);
-    m.historyRejected = summarize(meshlets.historyRejected);
-    m.drawnB          = summarize(meshlets.drawnB);
-    m.occludedB       = summarize(meshlets.occludedB);
-    m.primitives      = summarize(meshlets.primitives);
-    m.emitted         = summarize(meshlets.emitted);
-    m.sizeCulled      = summarize(meshlets.sizeCulled);
+    m.overflowFrames  = overflowFrames_;
+    m.historyResets   = historyResets_;
+    m.candidates      = summarize(mesh_, &MeshSample::candidates);
+    m.drawnA          = summarize(mesh_, &MeshSample::drawnA);
+    m.frustum         = summarize(mesh_, &MeshSample::frustum);
+    m.cone            = summarize(mesh_, &MeshSample::cone);
+    m.historyRejected = summarize(mesh_, &MeshSample::historyRejected);
+    m.drawnB          = summarize(mesh_, &MeshSample::drawnB);
+    m.occludedB       = summarize(mesh_, &MeshSample::occludedB);
+    m.primitives      = summarize(mesh_, &MeshSample::primitives);
+    m.emitted         = summarize(mesh_, &MeshSample::emitted);
+    m.sizeCulled      = summarize(mesh_, &MeshSample::sizeCulled);
 
-    report.rt.tlasUpdateMs     = summarize(rt.tlasMs);
-    report.rt.probeMs          = summarize(rt.probeMs);
-    report.rt.probeNsPerRay    = summarize(rt.probeNsPerRay);
-    report.rt.probeRays        = rt.probeRays;
-    report.rt.alphaTests       = rt.alphaTests;
-    report.rt.opaqueAlphaTests = rt.opaqueAlphaTests;
+    report.rt.tlasUpdateMs     = summarize(tlasMs_);
+    report.rt.probeMs          = summarize(probeMs_);
+    report.rt.probeNsPerRay    = summarize(probeNsPerRay_);
+    report.rt.probeRays        = probeRays_;
+    report.rt.alphaTests       = alphaTests_;
+    report.rt.opaqueAlphaTests = opaqueAlphaTests_;
 
     if (!report.gpuTiming) return std::nullopt;
     passTimings_.summarize(report.passes, report.gpuPassSumMs, report.gpuFrameSpanMs);
     const u32 passFrames = passTimings_.measuredFrames();
     if (passFrames >= frameCount()) return std::nullopt;
     return PartialPasses{passFrames, frameCount()};
+}
+
+PassWork forwardWork(const GpuScene& scene, const SceneStore& store, const u32* args, u64 pixels, u32 lights) {
+    PassWork w{.pass = "Forward", .pixels = pixels, .lights = lights};
+    const auto& infos = scene.meshInfos();
+    const u64 totalVertices = scene.vertices().size();
+    const auto buckets = store.buckets();
+    for (const auto& b : buckets) {
+        if (b.mesh >= infos.size() || infos[b.mesh].indexCount == 0) continue;
+        const u64 instances = args ? args[2 * b.command] : b.count;
+        if (instances == 0) continue;
+        const GPUMeshInfo& info = infos[b.mesh];
+        const u64 end = b.mesh + 1 < infos.size() ? infos[b.mesh + 1].vertexOffset : totalVertices;
+        const u64 meshVertices = end > info.vertexOffset ? end - info.vertexOffset : 0;
+        ++w.draws;
+        w.instances += instances;
+        w.indices += u64(info.indexCount) * instances;
+        w.vertices += meshVertices * instances;
+    }
+    return w;
 }
 
 std::string formatRtLine(const RtReport& r) {

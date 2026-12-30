@@ -1,4 +1,6 @@
 #include "platform/metal/scene_renderer.h"
+#include "platform/metal/argument_table.h"
+#include "options/launch_options.h"
 #include "renderer/aniso_table.h"
 #include "renderer/dfg_table.h"
 #include "renderer/ms_table.h"
@@ -12,6 +14,7 @@
 #include "renderer/gpu_queue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_scene_layout.h"
+#include "renderer/forward_frame_inputs.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
 #include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
@@ -25,11 +28,7 @@ namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) {
-    return NS::String::string(s, NS::UTF8StringEncoding);
-}
-
-// Forward argument table slots; must match shaders/forward.metal and overlay.metal.
+// ForwardFrameInputs fills slots 7, 8, 11 and 12. The two lighting slots are draw-local.
 enum Binding : NS::UInteger {
     BindFrame = 0,
     BindVertices = 1,
@@ -40,24 +39,10 @@ enum Binding : NS::UInteger {
     BindVisible = FORWARD_BIND_VISIBLE,
     BindLightingParams = 9,
     BindLightingTextures = 10,
-    BindLobeGuide = 11,       // F15.1: forward_di_receiver_guide_fs (device write), see shaders/forward.metal
-    BindLobeGuideParams = 12, // GPUDIParams of the frame (DI surface width, flags)
     BindCount = 13,
 };
 
 constexpr u32 kQueues = SCENE_MAX_LEVELS - 1;
-
-MTL4::ArgumentTable* newTable(MTL::Device* device, u32 bindings, const char* label) {
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(bindings);
-    d->setMaxTextureBindCount(3);
-    d->setLabel(str(label));
-    MTL4::ArgumentTable* t = device->newArgumentTable(d, &error);
-    d->release();
-    if (!t) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return t;
-}
 
 pipe::PipelineDesc kernelDesc(const char* function) {
     pipe::PipelineDesc d;
@@ -77,10 +62,10 @@ MTL::Size threads1D(u32 n) { return MTL::Size::Make(std::max(n, 1u), 1, 1); }
 
 } // namespace
 
-SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, u32 salt, bool genericOnly,
-                             std::optional<u32> forceVariant)
-    : context_(context), pipelines_(pipelines), salt_(salt), genericOnly_(genericOnly), forceVariant_(forceVariant),
-      buffers_(context) {
+SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options)
+    : context_(context), pipelines_(pipelines), salt_(options.pipelineSalt), genericOnly_(options.debugPipelineFallback),
+      forceVariant_(options.forceVariant), lighting_(opaqueLightingReceivers(options)),
+      forwardEncoded_(!options.visibility), buffers_(context) {
     if (forceVariant_ && *forceVariant_ >= pipe::forward::variantCount()) {
         throw std::runtime_error("--force-variant: expected 0.." + std::to_string(pipe::forward::variantCount() - 1));
     }
@@ -104,16 +89,14 @@ SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, u3
     depthState_ = context_.device()->newDepthStencilState(dsDesc);
     dsDesc->release();
 
-    MTL::Device* device = context_.device();
-    arguments_      = newTable(device, BindCount, "Forward arguments");
-    updateTable_    = newTable(device, SCENE_BIND_COUNT, "Scene update arguments");
-    transformTable_ = newTable(device, SCENE_BIND_COUNT, "Scene transforms arguments");
-    cullTable_      = newTable(device, SCENE_BIND_COUNT, "Instance cull arguments");
-    drawTable_      = newTable(device, SCENE_BIND_COUNT, "Draw build arguments");
+    arguments_      = newArgumentTable(context_.device(), BindCount, 3, "Forward arguments");
+    updateTable_    = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Scene update arguments");
+    transformTable_ = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Scene transforms arguments");
+    cullTable_      = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Instance cull arguments");
+    drawTable_      = newArgumentTable(context_.device(), SCENE_BIND_COUNT, 3, "Draw build arguments");
     // F6: the default draw gate (open): one shared word = 1.
     drawGateOpen_ = context_.memory().newBuffer(16, MTL::ResourceStorageModeShared, MemoryCategory::Scene, "Draw gate (open)");
     *static_cast<u32*>(drawGateOpen_->contents()) = 1u;
-    drawGate_ = drawGateOpen_->gpuAddress();
     // F15: the DFG table as a buffer; written once, never modified (no frame upload).
     // F15 closure (--specular-ms): the multiple-scattering tables (renderer/ms_table.h: 1 - E_avg per roughness, then the lost-energy table)
     // follow the DFG table in the same buffer; the shaders address them as frame.dfgTable + DfgTableSize * DfgTableSize * 2 (BSDF_MS_LOSS_AVG)
@@ -204,14 +187,16 @@ void SceneRenderer::loadScene(const SceneStore& store) {
     context_.waitIdle();
     buffers_.clear();
     buffers_.loadAll(store);
+    worldMatrices_.clear();
+    if (lighting_) worldMatrices_.reserve(size_t(store.slotCapacity()) * 16);
 }
 
 u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULight> lights,
-                                const FrameConstants& constants, MTL::GPUAddress textureTable,
+                                FrameConstants& constants, MTL::GPUAddress textureTable,
                                 const FrameParams& params) {
     PH_ZONE("Scene prepare");
     store_ = &store;
-    frame_ = params;
+    frame_ = {params.slot, params.render, params.mode};
     for (auto& c : cpuCommands_) c.store(0, std::memory_order_relaxed);
 
     u64 bytes = buffers_.stageFrame(store);
@@ -226,22 +211,23 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     slotCount_    = store.slotCapacity();
     cullGroups_   = buffers_.cullGroups(std::max(slotCount_, 1u));
     motionCount_  = static_cast<u32>(store.motionSlots().size());
-    hierSteps_    = store.maxDepth() == 0 ? 0u : std::min(store.maxDepth() + 1, SCENE_MAX_LEVELS);
+    const u32 depth = store.maxDepth();
+    hierSteps_    = depth ? std::min(depth + 1, SCENE_MAX_LEVELS) : 0;
     commandCount_ = store.commandCount();
 
-    // F15.1: the extension buffer may have been (re)allocated by stageFrame above.
-    FrameConstants frameConstantsData = constants;
-    frameConstantsData.materialExtensions = materialExtensionsAddress();
-    frameConstantsData.vertexColors = vertexColorsAddress(); // F15 closure (COLOR_0): 0 without a stream
-    const MTL::GPUAddress frameConstants = put(&frameConstantsData, sizeof(frameConstantsData));
-    frameConstantsData_ = frameConstantsData; // F16 ticket 14a: the uploaded record (frameConstantsData())
+    // stageFrame may have replaced the material extension buffer.
+    constants.dfgTable = dfgTable_->gpuAddress();
+    constants.sheenTable = sheenTable_->gpuAddress();
+    constants.materialExtensions = materialExtensionsAddress();
+    frameConstantsData_ = constants;
+    frameConstantsData_.vertexColors = vertexColorsAddress();
+    const MTL::GPUAddress frameConstants = put(&frameConstantsData_, sizeof(frameConstantsData_));
     GPULight noLight{};
     const MTL::GPUAddress lightsAddress =
         lights.empty() ? put(&noLight, sizeof(noLight)) : put(lights.data(), lights.size_bytes());
     frameConstants_ = frameConstants;
     lightsAddress_  = lightsAddress;
     textureTable_   = textureTable;
-    drawGate_       = drawGateOpen_->gpuAddress(); // the mesh path overrides it after prepareFrame
 
     // Scene update.
     GPUQueueClearParams clear{};
@@ -300,7 +286,10 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     // Scene transforms: motion table, hierarchy levels, queue 0 (the dirty roots).
     GPUMotionFrame motion{};
     motion.motionCount = motionCount_;
-    if (params.motionSinCos) std::memcpy(motion.sinCos, params.motionSinCos, sizeof(motion.sinCos));
+    std::ranges::copy(params.motionSinCos, motion.sinCos);
+    // A lost upload forces a full sync before the next acquired frame.
+    if (lighting_ && (worldMatrices_.empty() || store.worldsChanged()))
+        store.evaluateWorlds(params.motionSinCos, worldMatrices_);
     motionFrame_ = put(&motion, sizeof(motion));
     std::array<GPUHierParams, SCENE_MAX_LEVELS> hier{};
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;
@@ -360,10 +349,10 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
                                                          : pipe::forward::sceneVariant(lights, store.hasEmissive(),
                                                                                        constants.debugMode);
     variantIndex_ = pipe::forward::variantIndex(variant);
-    pipe::PipelineHandle& handle = genericOnly_ ? generic_ : variants_[pipe::forward::variantIndex(variant)];
+    pipe::PipelineHandle& handle = genericOnly_ ? generic_ : variants_[variantIndex_];
     if (handle == pipe::INVALID_PIPELINE) {
         LOG_INFO("Forward variant %u requested: light types 0x%x, emissive %d, debug mode %u",
-                 pipe::forward::variantIndex(variant), variant.lightTypes, variant.emissive ? 1 : 0, variant.debugMode);
+                 variantIndex_, variant.lightTypes, variant.emissive ? 1 : 0, variant.debugMode);
         handle = pipelines_.request(pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_));
     }
     // F15.1: a scene with material features shades with the pipeline specialised by its feature
@@ -456,26 +445,10 @@ void SceneRenderer::addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,
         [this](PassContext& ctx) { encodeDrawBuild(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder())); });
 }
 
-void SceneRenderer::setLightingInputs(MTL::GPUAddress params, MTL::Texture* sun, MTL::Texture* local, MTL::Texture* gi, MTL::Texture* giBack) {
-    // The ICB inherits buffer bindings from this argument table. Encode the
-    // three texture handles in a fresh frame-ring slice so in-flight draws
-    // retain their exact resources across views/resize and later rebinding.
-    static_assert(sizeof(MTL::ResourceID) == 8, "Metal resource-ID ABI");
-    const MTL::ResourceID handles[] = {sun->gpuResourceID(), local->gpuResourceID(), gi->gpuResourceID(), giBack->gpuResourceID()}; // F15 closure ticket 19: E(-N) of thin-walled subsurface pixels (gi when the scene has none)
-    static_assert(sizeof(handles) == 4 * 8, "Forward lighting texture-table ABI");
-    const auto slice = context_.frameUploads().allocate(sizeof(handles));
-    std::memcpy(slice.cpu, handles, sizeof(handles));
-    arguments_->setAddress(params, BindLightingParams);
-    arguments_->setAddress(slice.gpu, BindLightingTextures);
+void SceneRenderer::bindFrameInputs(const ForwardFrameInputs& inputs) {
+    inputs.bindScene(*drawTable_, *arguments_, drawGateOpen_->gpuAddress());
 }
-void SceneRenderer::setLobeGuideInputs(MTL::GPUAddress guide, MTL::GPUAddress diParams) {
-    arguments_->setAddress(guide, BindLobeGuide);
-    arguments_->setAddress(diParams, BindLobeGuideParams);
-}
-void SceneRenderer::setTemporalInputs(MTL::GPUAddress previousInstances, MTL::GPUAddress temporalParams) {
-    arguments_->setAddress(previousInstances, 7);
-    arguments_->setAddress(temporalParams, 8);
-}
+
 void SceneRenderer::declareDrawReads(rg::PassBuilder& b) const {
     using namespace rg;
     if (!graphData_.valid()) return;
@@ -627,7 +600,6 @@ void SceneRenderer::encodeDrawBuild(MTL4::ComputeCommandEncoder* enc) const {
     t->setAddress(indexBuffer_->gpuAddress(), SB_DRAW_INDICES);
     t->setAddress(fs.drawArgs->gpuAddress(), SB_DRAW_ARGS);
     t->setAddress(fs.counters->gpuAddress(), SB_DRAW_COUNTERS);
-    t->setAddress(drawGate_, SB_DRAW_GATE);
     enc->setComputePipelineState(kernel(kDrawBuild_));
     enc->setArgumentTable(t);
     enc->dispatchThreads(threads1D(commandCount_), MTL::Size::Make(SCENE_DRAW_GROUP, 1, 1));
@@ -664,7 +636,18 @@ void SceneRenderer::encode(MTL4::RenderCommandEncoder* enc, u32 chunk, u32 chunk
     encodeForward(enc, pipeline_, depthState_, chunk, chunks, 1 + std::min(chunk, kMaxChunks - 1));
 }
 
-void SceneRenderer::encodeOverlay(MTL4::RenderCommandEncoder* enc, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride) const {
+void SceneRenderer::encodeOverlay(MTL4::RenderCommandEncoder* enc, pipe::PipelineHandle pipeline, bool depthTest,
+                                  MTL::DepthStencilState* depthOverride, const std::optional<OverlayLighting>& lighting) const {
+    if (lighting) {
+        // Each in-flight draw needs its own immutable table of graph texture handles.
+        const auto& handles = lighting->textures;
+        static_assert(sizeof(MTL::ResourceID) == 8, "Metal resource-ID ABI");
+        static_assert(sizeof(handles) == 4 * 8, "Forward lighting texture-table ABI");
+        const auto slice = context_.frameUploads().allocate(sizeof(handles));
+        std::memcpy(slice.cpu, handles.data(), sizeof(handles));
+        arguments_->setAddress(lighting->params, BindLightingParams);
+        arguments_->setAddress(slice.gpu, BindLightingTextures);
+    }
     encodeForward(enc, pipelines_.render(pipeline), depthTest ? (depthOverride ? depthOverride : depthState_) : nullptr, 0, 1, 0);
 }
 
@@ -725,7 +708,7 @@ void SceneRenderer::encodeForward(MTL4::RenderCommandEncoder* enc, MTL::RenderPi
         if (metal_state::setDepthStencil(enc, depthState)) ++n;
     }
     enc->setArgumentTable(arguments_, MTL::RenderStageVertex | MTL::RenderStageFragment);
-    if (metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.width), static_cast<double>(frame_.height), 0.0, 1.0}))
+    if (metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.render.width), static_cast<double>(frame_.render.height), 0.0, 1.0}))
         ++n;
     n += 2;
 

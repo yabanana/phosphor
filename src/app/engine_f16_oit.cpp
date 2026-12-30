@@ -82,11 +82,6 @@ void Engine::initF16Oit() {
     imageblockProbe_ = std::make_unique<ImageblockProbePass>(*context_, *pipelines_, options_.debugImageblock);
 }
 
-void Engine::addF16OitPasses(u32 width, u32 height) {
-    // R20: only when both pipelines are final; GraphKey::imageblockProbe rebuilds the graph when that flips.
-    if (imageblockProbe_ && imageblockProbe_->ready()) imageblockProbe_->addToGraph(frameGraph_, width, height);
-}
-
 void Engine::noteF16ToggleTimeout(u32 waited) {
     // F16.46 (WP EXCL review, coordinator decision of 2026-12-07): activation-toggle's flip waited ActivationToggleWaitBound updates for
     // a held BLEND edit and fired anyway; the rig's schedule no longer holds, so the run fails with a line no allowlist removes.
@@ -99,7 +94,7 @@ void Engine::noteF16ToggleTimeout(u32 waited) {
 
 bool Engine::finishF16ActivationToggle() {
     // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
-    const std::optional<u32> waited = activeBench_->pendingToggle();
+    const std::optional<u32> waited = run_->bench().pendingToggle();
     if (!waited) return true;
     std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), *waited,
                 static_cast<unsigned long long>(context_->frameIndex()));
@@ -183,13 +178,13 @@ bool Engine::prepareF16TransparentList(const TransparentListFacts& facts) {
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
         if (transparentHeldEdits(facts) > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in); R7 residual: any held delta
-        if (mesh_->transparentAllocations() != before && recorder_.started()) ++recorder_.scene.structureChanges;
+        if (mesh_->transparentAllocations() != before) recorder_.structureChanged();
         noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
-void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggled, u32 renderWidth, u32 renderHeight, float mipBias) {
+void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggled, RenderSize size, float mipBias) {
     if (!transparency_) return;
     const bool held = store_->heldEditCount() > 0u;
     transparency_->noteHeldFrame(held);
@@ -224,10 +219,11 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_->transparentFrameBits() != 0u;
     TransparencyFrameParams params;
-    params.width = renderBackingWidth_;
-    params.height = renderBackingHeight_;
-    params.regionWidth = renderWidth;
-    params.regionHeight = renderHeight;
+    const auto backing = size.backing();
+    params.width = backing.width;
+    params.height = backing.height;
+    params.regionWidth = size.render.width;
+    params.regionHeight = size.render.height;
     params.sceneEpoch = sceneEpoch_;       // F16 closure (20b): the lag switch's reset rule (a new scene, a shader generation, a history cut)
     params.frameIndex = presentedFrames_;  // F16 closure (20b): the report's lag_resets
     params.debugMode = static_cast<u32>(options_.oitDebug);
@@ -244,7 +240,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     if (shadows_) {
         const GPUResolveLightingParams& resolve = visibility_->lightingParams();
         params.sunIndex         = shadows_->sunIndex();
-        params.physicalGI       = (resolve.flags & 16u) != 0u; // the resolve's bit 16 (engine.cpp composes it; visibility_resolve.metal reads it)
+        params.physicalGI       = (resolve.flags & 16u) != 0u; // SceneLighting selects bit 16 for the opaque resolve and the transparent receivers
         params.environment      = {resolve.environment[0], resolve.environment[1], resolve.environment[2]};
         params.sunAngularRadius = resolve.sunAngularRadius;
         params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair
@@ -259,16 +255,12 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     // prepareF16Decals): PostProcessor::prepareFrame's value, 0 without post.
     params.mipBias = mipBias;
     // F16.43 decision C: the coverage footprint of this frame's opaque alpha test (MeshRenderer's visibility_alpha_lit_* with lighting
-    // receivers, visibility_alpha_* with legacy lighting), from the predicate engine.cpp hands MeshRenderer::Options.
+    // receivers, visibility_alpha_* with legacy lighting), using the same predicate as MeshRenderer.
     params.explicitFootprint = opaqueLightingReceivers(options_);
     const u64 version = transparency_->version();
     transparency_->prepareFrame(facts, params);
     if (transparency_->version() != version) {
-        // A held edit that this frame shows is a switch for the hitch analysis, unless the frame already carries one.
-        if (f16Activated_ && recorder_.started() && !pendingSwitch_) {
-            const u32 bench = static_cast<u32>(currentBench_);
-            pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
-        }
+        if (f16Activated_) recorder_.activated(static_cast<u32>(run_->type()));
         // The graph recompiles: its allocations are listed after a run-time activation and on a bench toggle, which alone is no
         // activation.  The first presence of a declared scene is neither.
         if (f16Activated_ || toggled) f16ActivationPending_ = true;
@@ -319,16 +311,6 @@ void Engine::fillF16OitReport(BenchReport& report) const {
         report.transparency.orderShortfallFrames     = mesh_->transparentOrderShortFrames();
         report.transparency.orderShortfallFirstFrame = mesh_->transparentOrderShortFirstFrame();
     }
-}
-
-void Engine::bindF16Transparency(u32 slot) {
-    // F16 ticket 10: every frame, present or not (a slot without the pass is marked not counted).
-    if (transparency_) transparency_->bindFrame(*graphExecutor_, slot);
-}
-
-void Engine::consumeF16Transparency(u32 slot) {
-    // F16 ticket 10: the slot's frame has completed: its covered / overflow pixel counts.
-    if (transparency_) transparency_->consume(slot);
 }
 
 SyncGates Engine::syncGates() {
@@ -422,7 +404,7 @@ void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     if (context_->memory().allocationCount() == before) return;
     f16Activated_ = true;
     f16ActivationPending_ = true;
-    if (structureChange && recorder_.started()) ++recorder_.scene.structureChanges;
+    if (structureChange) recorder_.structureChanged();
 }
 
 void Engine::flushF16ActivationFrame() {

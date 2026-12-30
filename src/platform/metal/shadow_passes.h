@@ -2,6 +2,7 @@
 #include "options/launch_options.h"
 #include "platform/metal/rt_consumer.h"
 #include "renderer/history_registry.h"
+#include "renderer/render_view.h"
 #include "renderer/shadow_settings.h"
 #include "rendergraph/render_graph.h"
 #include <memory>
@@ -10,20 +11,6 @@ class SceneRenderer; class MeshRenderer; class VisibilityRenderer; class SceneSt
 class MetalGraphExecutor;
 class ShadowPasses {
 public:
-    struct Frame {
-        u32 slot=0, view=0, width=0, height=0, backingWidth=0, backingHeight=0;
-        u64 index=0, scene=0;
-        bool cut=false, reset=false;
-        // F14.3: a declared cut (scripted camera jump/teleport) as opposed to
-        // `cut`, which also fires on the 4 m / 25 degree motion heuristic.
-        bool explicitCut=false;
-        FrameConstants constants{};
-        float unjitteredVP[16]{};
-        std::array<float,2> jitterPixels{}; // the raster jitter of constants.viewProjection
-        float nearPlane=0.1f;
-        std::array<float,SCENE_MOTION_CLASSES*2> motionSinCos{};
-        bool motionSinCosValid=false;
-    };
     struct ReadResources {
         std::array<rg::TextureRef,4> maps{};
         MTL::GPUAddress params=0;
@@ -34,7 +21,7 @@ public:
                  AccelerationStructures*, const LaunchOptions&);
     ~ShadowPasses();
     void loadScene(const GpuScene&, const SceneStore&);
-    void prepareFrame(const SceneStore&, std::span<const GPULight>, const Frame&);
+    void prepareFrame(const SceneStore&, std::span<const GPULight>, const RenderView&);
     void addToGraph(rg::RenderGraph&, rg::TextureRef visibility, rg::TextureRef depth);
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] rg::BufferRef surfaces() const;

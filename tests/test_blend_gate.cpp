@@ -977,20 +977,23 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
     // Merge of R7 residual into phase/f16: the observed count is every held delta (SceneStore::heldEditCount: BLEND edits, routed edits,
     // placements), the engine's one held count.
-    const std::vector<std::string> update = {"events=activeBench_->update({", ".heldEdits=store_->heldEditCount(),", "*ecs_);noteF16ToggleTimeout(events.timedOutAfter);"};
+    const auto simulation = codeOf("src/testbench/bench_run.cpp");
+    const std::vector<std::string> held = {"step.heldEdits=store.heldEditCount();", "returnbench_->update(step,ecs);"};
+    const std::vector<std::string> update = {"events=run_->update(step,*ecs_,*store_,f16ParticleStep());", "noteF16ToggleTimeout(events.timedOutAfter);"};
+    CHECK(inOrderOnce(simulation, held));
     const std::vector<std::string> finish = {"if(!finishF16ActivationToggle())exitCode_=1;if(!finishF16Oit())exitCode_=1;"};
     CHECK(inOrderOnce(engine, update));
     CHECK(inOrderOnce(engine, finish));
-    CHECK_FALSE(inOrderOnce(damage(engine, ".heldEdits=store_->heldEditCount(),", ""), update));
+    CHECK_FALSE(inOrderOnce(damage(simulation, "step.heldEdits=store.heldEditCount();", ""), held));
     CHECK_FALSE(inOrderOnce(damage(engine, "noteF16ToggleTimeout(events.timedOutAfter);", ""), update));
     CHECK_FALSE(inOrderOnce(damage(engine, "if(!finishF16ActivationToggle())exitCode_=1;", ""), finish));
     const std::string timeout = bodyAfter(lane, "voidEngine::noteF16ToggleTimeout(u32waited){");
     CHECK(inOrderOnce(timeout, {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     CHECK_FALSE(inOrderOnce(damage(timeout, "exitCode_=1;", ""), {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     const std::string end = bodyAfter(lane, "boolEngine::finishF16ActivationToggle(){");
-    CHECK(inOrderOnce(end, {"waited=activeBench_->pendingToggle();if(!waited)returntrue;", "std::printf(", "returnfalse;"}));
+    CHECK(inOrderOnce(end, {"waited=run_->bench().pendingToggle();if(!waited)returntrue;", "std::printf(", "returnfalse;"}));
     CHECK_FALSE(inOrderOnce(damage(end, "returnfalse;", "returntrue;"),
-                            {"waited=activeBench_->pendingToggle();if(!waited)returntrue;", "std::printf(", "returnfalse;"}));
+                            {"waited=run_->bench().pendingToggle();if(!waited)returntrue;", "std::printf(", "returnfalse;"}));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1035,7 +1038,7 @@ const std::vector<std::string>& frameOrder() {
         "noteF16ActivationAllocations(allocationsBefore,true);",
         "facts.forcePresent=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT;",
         "constu64version=transparency_->version();transparency_->prepareFrame(facts,params);if(transparency_->version()!=version){",
-        "if(f16Activated_&&recorder_.started()&&!pendingSwitch_){",
+        "if(f16Activated_)recorder_.activated(static_cast<u32>(run_->type()));",
         "if(f16Activated_||toggled)f16ActivationPending_=true;}",
         "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());"};
     return order;
@@ -1144,11 +1147,10 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(eachOnce(damage(answers, "&&shadows_->coverageMapPrewarmed()", ""), ownerAnswers()));
     CHECK_FALSE(eachOnce(damage(answers, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion"), ownerAnswers()));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
     // The apply frame's switch never replaces one the frame already carries and needs a run-time activation; the toggle alone lists.
-    CHECK_FALSE(inOrderOnce(damage(frameBody, "&&recorder_.started()&&!pendingSwitch_){", "&&recorder_.started()){"), frameOrder()));
-    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_&&recorder_.started()", "if(recorder_.started()"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_)recorder_.activated(", "recorder_.activated("), frameOrder()));
     CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_||toggled)", "if(f16Activated_)"), frameOrder()));
     // (d) prepareF16TransparentList.
     const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
@@ -1378,8 +1380,7 @@ bool unacquiredHolds(const std::string& engine) {
     // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
     // counted here (measured).
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
-               "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();recorder_.unacquired(store_->stats());"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
                "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnstd::nullopt;";
 }
@@ -1459,27 +1460,22 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK(unacquiredHolds(engine));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "")));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "++recorder_.scene.unacquiredFrames;if", "if"))); // fourth review item 3
-    // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;", "")));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;",
-                                       "if(store_->stats().structure)++recorder_.scene.structureChanges;")));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "recorder_.unacquired(store_->stats());", "")));
     // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", "")));
     // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).
     CHECK(countOf(engine, "rtProxyTransition_->beforeSync(framesOnBench_,*ecs_,*gpuScene_,*store_)") == 1u);
-    // The measured block counts the sync's own structure change (a forced full's override is none).
-    CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
-    CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);
+    // The portable recorder tests distinguish an own structure change from a forced resend.
+    CHECK(countOf(engine, "recorder_.submitted(store_->stats(),") == 1u);
     // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();")));
     // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
     // trigger, which a forced full always meets.
-    const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
+    const std::string rescan = "if(rt_&&store_->stats().instancesOrMaterialsChanged&&"
+                               "rt_->geometry().needsPromotion(store_->instances(),store_->materials())){";
     CHECK(countOf(engine, rescan) == 1u);
     CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
-    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
-                  rescan) == 0u);
+    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged&&", "store_->stats().fullMaterials&&"), rescan) == 0u);
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(particles_)particles_->dropUnsubmittedSync();", "")));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
@@ -1543,8 +1539,7 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
     const std::string log    = "if(store_->stats().forcedFull){if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO(,presentedFrames_,"
                                "static_cast<unsignedlonglong>(store_->stats().uploadBytes));}"; // paced since the eighth review
     const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)recorder_.frameFlags|=FrameFullUpload;";
-    const std::string record = "if(st.forcedFull)++ss.forcedFullUploads;if(wholeUpload!=WholeUploadNone&&ss.fullUploadFrames.size()<"
-                               "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({recorder_.frameCount(),wholeUpload});";
+    const std::string record = "recorder_.submitted(store_->stats(),";
     // The flag is set from this frame's stageFrame (inside prepareFrame), the index taken in the measured block (frameCount() =
     // this frame's FrameRecord::index, recorded after the frame).
     CHECK(inOrderOnce(engine, {"constboolacquired=!debugDropDrawable()&&context_->beginFrame(frame);", log,
@@ -1558,9 +1553,10 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameFullUpload=1u<<6,") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"full_upload_frames\\\": \" + fullFrames") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "forced_full_frames") == 0u);
-    // Canaries: the flag not set; the push without the capacity guard (could allocate inside the measured frames).
+    // Canaries: the flag not set; the submitted sample missing. The allocation guard is exercised by the recorder tests.
     CHECK_FALSE(inOrderOnce(damage(engine, "recorder_.frameFlags|=FrameFullUpload;", ""), {flag}));
-    CHECK_FALSE(inOrderOnce(damage(engine, "&&ss.fullUploadFrames.size()<ss.fullUploadFrames.capacity()", ""), {record}));
+    CHECK_FALSE(inOrderOnce(damage(engine, record, ""), {record}));
+    CHECK(countOf(engine, ".wholeUpload=wholeUpload}") == 1u);
 }
 
 // =================================================================================================================================

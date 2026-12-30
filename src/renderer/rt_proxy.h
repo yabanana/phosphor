@@ -107,6 +107,10 @@ struct RtProxyGeometry {
     u64 proxyTriangles = 0;
     bool manifestApplied = false;
     std::string diagnostic;
+
+    // Only the first protected instance still using a simplified mesh matters at frame time.
+    [[nodiscard]] bool needsPromotion(std::span<const GPUInstance> instances,
+                                      std::span<const GPUMaterial> materials) const;
 };
 
 // All-or-nothing validation: a missing/stale/incompatible manifest falls back to

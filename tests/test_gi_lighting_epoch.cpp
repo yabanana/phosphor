@@ -1,3 +1,4 @@
+#include <atomic>
 #include <doctest/doctest.h>
 #include "renderer/gi_lighting_epoch.h"
 using namespace phosphor;
@@ -39,4 +40,38 @@ TEST_CASE("DDGI warm starts only producer-attested continuous celestial changes"
         CHECK_FALSE(changed.continuousFrom(before,environment,false));
     }
     after.sampled++;CHECK_FALSE(after.continuousFrom(before,environment,false));
+}
+
+extern std::atomic<bool> g_countAllocs;
+extern std::atomic<u64> g_allocs;
+
+TEST_CASE("lighting epoch: reuse storage across edits, including empty and shorter lists") {
+    GiLightingEpoch epoch;
+    GiEnvironment sky;
+    GPULight lights[2]{};
+    CHECK(epoch.update(lights, sky) == 1);
+    lights[0].pad[0] = 4;
+    lights[1].pad[1] = 2;
+    sky.continuousCelestialUpdate = true;
+    CHECK(epoch.update(lights, sky) == 1);
+    lights[1].outerCone = -0.0f;
+    CHECK(epoch.update(lights, sky) == 2);
+    const auto before = g_allocs.load();
+    g_countAllocs.store(true);
+    const auto same = epoch.update(lights, sky);
+    lights[0].type = 1;
+    lights[1].color[2] = 2;
+    ++sky.externalRevision;
+    const auto simultaneous = epoch.update(lights, sky);
+    const auto shorter = epoch.update(std::span(lights, 1), sky);
+    const auto empty = epoch.update({}, sky);
+    const auto restored = epoch.update(lights, sky);
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == before);
+    CHECK(same == 2);
+    CHECK(simultaneous == 3);
+    CHECK(shorter == 4);
+    CHECK(empty == 5);
+    CHECK(restored == 6);
+    CHECK(epoch.update(lights, sky) == 6);
 }

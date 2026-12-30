@@ -269,7 +269,7 @@ TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection
 TEST_CASE("the epoch of the direct-light history covers the scene, its light and geometry") {
     const auto host = test::source::compactCode("src/platform/metal/direct_lighting_passes.cpp");
     CHECK(test::source::eachOnce(host, {
-        "if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;",
+        "if(emissiveDomain.update(lightScene.emitters,scene.worldMatrices()))++sceneSignal;",
         "if(s.stats().structure||s.materialsChanged())++sceneSignal;",
         "constu64revision=f.scene+sceneSignal+(rt?rt->geometryRevision():0)+lightScene.revision;",
         "history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);",

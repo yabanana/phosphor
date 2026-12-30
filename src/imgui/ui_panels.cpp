@@ -1,6 +1,7 @@
 #include "imgui/ui_panels.h"
 #include "diagnostics/frame_stats.h"
 #include "diagnostics/pass_timings.h"
+#include "renderer/scene_store.h"
 #include "testbench/testbench.h"
 
 #include <imgui.h>
@@ -175,22 +176,24 @@ void UIPanels::drawPipelinePanel(const PipelinePanelInfo& info) {
 }
 
 void UIPanels::drawScenePanel(const ScenePanelInfo& info) {
+    const auto& sync = info.sync;
+    const auto& gpu = info.gpu;
     ImGui::SetNextWindowPos(ImVec2(10, 640), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("GPU Scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Submission: %s", info.mode);
-        ImGui::Text("Instances %u (slots %u), buckets %u, materials %u", info.instances, info.slots, info.buckets,
-                    info.materials);
-        ImGui::Text("Commands %u, draws %u (CPU-encoded %u)", info.commands, info.drawCommands, info.cpuCommands);
-        const u32 culled = info.culledFrustum + info.culledDistance + info.culledSize;
-        ImGui::Text("Visible %u of %u", info.visible, info.instances);
-        ImGui::Text("Culled %u: frustum %u, distance %u, size %u", culled, info.culledFrustum, info.culledDistance,
-                    info.culledSize);
-        ImGui::Text("Upload %.1f KiB/frame, %u delta records", static_cast<double>(info.uploadBytes) / 1024.0,
-                    info.deltaRecords);
+        ImGui::Text("Submission: %s", info.gpuDriven ? "on" : "off");
+        ImGui::Text("Instances %u (slots %u), buckets %u, materials %u", sync.instances, sync.slots, sync.buckets,
+                    sync.materials);
+        ImGui::Text("Commands %u, draws %u (CPU-encoded %u)", info.commands, gpu.drawCommands, info.cpuCommands);
+        const u32 culled = gpu.culledFrustum + gpu.culledDistance + gpu.culledSize;
+        ImGui::Text("Visible %u of %u", info.gpuDriven ? gpu.visible : sync.instances, sync.instances);
+        ImGui::Text("Culled %u: frustum %u, distance %u, size %u", culled, gpu.culledFrustum, gpu.culledDistance,
+                    gpu.culledSize);
+        ImGui::Text("Upload %.1f KiB/frame, %u delta records", static_cast<double>(sync.uploadBytes) / 1024.0,
+                    sync.deltaRecords());
         ImGui::Text("Structure changes %u", info.structureChanges);
-        if (info.queueOverflow > 0) {
+        if (gpu.queueOverflow > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "GPU queue overflow: %u entries dropped",
-                               info.queueOverflow);
+                               gpu.queueOverflow);
         } else {
             ImGui::TextDisabled("GPU queues: no overflow");
         }

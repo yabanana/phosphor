@@ -10,6 +10,7 @@ add_executable(phosphor_tests
     test_main.cpp
     test_aliasing.cpp
     test_barrier_plan.cpp
+    test_bench_run.cpp
     test_bench_report.cpp
     test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
@@ -21,6 +22,8 @@ add_executable(phosphor_tests
     test_ecs_changes.cpp
     test_file_watcher.cpp
     test_input.cpp
+    test_forward_frame_inputs.cpp
+    test_frame_preparation.cpp
     test_forward_variants.cpp
     test_frame_stats.cpp
     test_frame_trace.cpp
@@ -105,6 +108,7 @@ add_executable(phosphor_tests
     test_tlsf.cpp
     test_transform_math.cpp
     test_temporal.cpp
+    test_view_history.cpp
     test_emission_pack.cpp
     test_lobe_guide_pack.cpp
     test_layer_blend.cpp

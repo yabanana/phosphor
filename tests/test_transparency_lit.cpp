@@ -592,15 +592,15 @@ bool laneOk14a(const std::string& lane, const std::string& scene, const std::str
                      {"transparency_->setListBits(transparentListBits(facts));", "transparency_->requestAll(true);",
                       "transparency_->requestLit(true,store_->pipelineFeatureUnion());"}))
         return false;
-    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     if (!inOrderOnce(prepare, {"constFrameConstants&sceneConstants=renderer_->frameConstantsData();", "params.lights=lights_;",
                                "params.sceneConstants=&sceneConstants;", "params.sceneConstantsAddress=renderer_->frameConstantsAddress();",
                                "params.sceneLightsAddress=renderer_->lightsAddress();", "if(shadows_){constGPUResolveLightingParams&resolve=visibility_->lightingParams();",
                                "params.sunIndex=shadows_->sunIndex();", "params.physicalGI=(resolve.flags&16u)!=0u;",
                                "transparency_->prepareFrame(facts,params);"}))
         return false;
-    if (countOf(scene, "constMTL::GPUAddressframeConstants=put(&frameConstantsData,sizeof(frameConstantsData));"
-                       "frameConstantsData_=frameConstantsData;") != 1)
+    if (countOf(scene, "frameConstantsData_=constants;frameConstantsData_.vertexColors=vertexColorsAddress();"
+                       "constMTL::GPUAddressframeConstants=put(&frameConstantsData_,sizeof(frameConstantsData_));") != 1)
         return false;
     const std::string lighting = bodyAfter(visibility, "voidVisibilityRenderer::prepareLighting(u32flags,u32sunIndex,std::array<float,3>"
                                                        "environment,floatsunAngularRadius){");
@@ -702,7 +702,7 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
     const std::string bits = "transparency_->setListBits(transparentListBits(facts));";
     const std::string litLoad = "transparency_->requestLit(true,store_->pipelineFeatureUnion());";
     CHECK_FALSE(laneOk14a(damage(damage(lane, bits, ""), litLoad, litLoad + bits), scene, visibility));
-    CHECK_FALSE(laneOk14a(lane, damage(scene, "frameConstantsData_=frameConstantsData;", ""), visibility));
+    CHECK_FALSE(laneOk14a(lane, damage(scene, "frameConstantsData_=constants;", ""), visibility));
     CHECK_FALSE(laneOk14a(lane, scene, damage(visibility, "lightingRecord_=p;", "")));
 }
 

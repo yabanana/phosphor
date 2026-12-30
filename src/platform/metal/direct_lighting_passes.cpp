@@ -12,7 +12,6 @@
 #include "renderer/lobe_guide_reference.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/emissive_domain.h"
-#include "renderer/transform_reference.h"
 #include "renderer/transparent_list.h"
 #include "renderer/stochastic_sampling.h"
 #include "renderer/scene_store.h"
@@ -31,11 +30,17 @@
 namespace phosphor {
 struct DirectLightingPasses::Impl {
     enum Pass { Emit, Guide, Pack, Cluster, Candidate, Temporal, Spatial, Shade, SignalClear,CheckClear,CheckNegative,Check,Count };
-    MetalContext& c;PipelineCache& p;SceneRenderer& scene;MeshRenderer& mesh;VisibilityRenderer& vis;AccelerationStructures* rt;ShadowPasses& shadow;
+    MetalContext& c;
+    PipelineCache& p;
+    const SceneRenderer& scene;
+    const MeshRenderer& mesh;
+    VisibilityRenderer& vis;
+    AccelerationStructures* rt;
+    ShadowPasses& shadow;
     const bool traceMotion=[](){const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_MOTION_READBACK");return value&&std::strcmp(value,"1")==0;}();
     std::array<rg::BufferRef,3> motionTraceRefs{};
-    LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);LocalLightScene lightScene;HistoryRegistry history;ShadowPasses::Frame frame;
-    di::EmissiveDomainTracker emissiveDomain;std::vector<float> emissiveWorlds;
+    LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);LocalLightScene lightScene;HistoryRegistry history;RenderView frame;
+    di::EmissiveDomainTracker emissiveDomain;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
@@ -91,7 +96,7 @@ struct DirectLightingPasses::Impl {
     // the producers (slots 202..206); the base
     // kernel serves while neither the specialised nor the all-lobes pipeline is available (base BRDF, as before).
     std::array<pipe::PipelineHandle,Count> diServed{};pipe::PipelineHandle clusterServed{};
-    u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;bool sssWalk=false;
+    u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;
     rg::BufferRef lobeGuideRef{},lobeReadbackRef{};
     std::unique_ptr<RtConsumer> restirConsumer,clusterConsumer;
     // F16 ticket 38a (--capture-linear-signal guide-*): none of these is used unless guideOrder != None.  The tables are not a `Pass`
@@ -145,8 +150,9 @@ struct DirectLightingPasses::Impl {
         pipe::PipelineDesc d;d.kind=pipe::PipelineKind::Render;d.label="Indexed overflow DI guides";d.functions={"forward_surface_vs",fragment,""};
         d.indirectCommandBuffers=true;d.output(0,rg::Format::RGBA16Float).output(1,rg::Format::RGBA16Float).output(2,rg::Format::RG32Float).output(3,rg::Format::R16Float).output(4,rg::Format::R32Uint);return d;
     }
-    Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o)
-        :c(context),p(pipelines),scene(s),mesh(m),vis(v),rt(a),shadow(sh),options(o) {
+    Impl(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& s, const MeshRenderer& m,
+         VisibilityRenderer& v, AccelerationStructures* a, ShadowPasses& sh, const LaunchOptions& o)
+        : c(context), p(pipelines), scene(s), mesh(m), vis(v), rt(a), shadow(sh), options(o) {
         guideOrder=guideCaptureOrder(o.captureLinearSignal,o.captureLinear,o.captureLinearSequence,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
         if(a){restirConsumer=std::make_unique<RtConsumer>(c,p,*a);clusterConsumer=std::make_unique<RtConsumer>(c,p,*a);}
         const char* names[]={"light_emissive_update","material_lighting_guides","di_receiver_pack","light_cluster_build",
@@ -210,7 +216,7 @@ struct DirectLightingPasses::Impl {
                      double(pixels*sizeof(GPULobeGuide))/(1024.0*1024.0),static_cast<unsigned long long>(pixels),sizeof(GPULobeGuide),mask);
         }
     }
-    void prepare(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const ShadowPasses::Frame& f){
+    void prepare(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const RenderView& f){
         frame=f;lightScene.rebuild(g,s,l);reserve(std::max<size_t>(1,lightScene.lights.size()),u64(f.backingWidth)*f.backingHeight);
         auto& slot=slots[f.slot];const size_t n=lightScene.lights.size();
         // F15.1: guide buffer and the producers specialised by the feature union (all-lobes pipelines while they compile;
@@ -269,9 +275,7 @@ struct DirectLightingPasses::Impl {
         if(n){std::memcpy(slot.source->contents(),lightScene.lights.data(),n*sizeof(GPUSampledLight));std::memcpy(slot.emitters->contents(),lightScene.emitters.data(),n*sizeof(GPUEmissiveSurface));std::memcpy(slot.alias->contents(),lightScene.alias.data(),n*sizeof(GPUAliasEntry));}
         const bool hasEmissive=std::any_of(lightScene.emitters.begin(),lightScene.emitters.end(),[](const auto& e){return e.valid!=0;});
         if(hasEmissive) {
-            if(!s.motionSlots().empty()&&!f.motionSinCosValid)throw std::logic_error("DI emitter domain requires exact uploaded motion phases");
-            referenceWorlds(s,f.motionSinCos.data(),emissiveWorlds);
-            if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;
+            if(emissiveDomain.update(lightScene.emitters,scene.worldMatrices()))++sceneSignal;
         }
         if(s.stats().structure||s.materialsChanged())++sceneSignal;
         // Every counter only grows, so the sum changes when one of them does.
@@ -287,13 +291,22 @@ struct DirectLightingPasses::Impl {
         params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;
         params.flags=DI_ENABLE_TEMPORAL|DI_ENABLE_SPATIAL|(rt?DI_ENABLE_VISIBILITY:0u)|DI_USE_STBN|(decision.reset?DI_RESET_HISTORY:0u);
         if(slot.lobeGuide)params.flags|=DI_LOBE_GUIDE_BOUND;
-        if(guideValid)params.flags|=DI_LOBE_GUIDE_VALID;
-        if(sssWalk&&guideValid)params.flags|=DI_SSS_WALK;
+        if (guideValid) {
+            params.flags |= DI_LOBE_GUIDE_VALID;
+            if (vis.subsurfaceWalkActive() && !options.debugSubsurfaceDiDiffuse) params.flags |= DI_SSS_WALK;
+        }
         if(options.debugLobeGuideCorrupt)params.flags|=DI_LOBE_GUIDE_CORRUPT;
         if(options.debugLobeGuideDelay)params.flags|=DI_LOBE_GUIDE_DELAY;
         if(options.specularMs)params.flags|=DI_SPECULAR_MS;
         params.stbnWidth=stbn.config.width;params.stbnHeight=stbn.config.height;params.stbnFrames=stbn.config.frames;params.stbnDimensions=stbn.config.dimensions;params.stbnSeed=options.lightingSeed;
-        params.depthRelativeThreshold=0.02f;params.normalThreshold=0.95f;params.targetFloor=1e-6f;params.materialExtensions=scene.materialExtensionsAddress();params.vertexColors=scene.vertexColorsAddress();params.slotCount=s.slotCapacity();params.pad1=options.directLighting==DirectLightingMode::BruteForce;
+        params.depthRelativeThreshold = 0.02f;
+        params.normalThreshold = 0.95f;
+        params.targetFloor = 1e-6f;
+        const FrameConstants& uploaded = scene.frameConstantsData();
+        params.materialExtensions = uploaded.materialExtensions;
+        params.vertexColors = uploaded.vertexColors;
+        params.slotCount = s.slotCapacity();
+        params.pad1 = options.directLighting == DirectLightingMode::BruteForce;
         // F13.1: whenever a reflection path sees emissive geometry (RT rays or
         // their SSR fallback, SSR, a captured probe), DI keeps only the
         // roughness band of the emitter lobe; the reflection paths own the rest.
@@ -305,8 +318,6 @@ struct DirectLightingPasses::Impl {
         clusterParams={};std::memcpy(clusterParams.view,f.constants.view,64);clusterParams.nearPlane=f.nearPlane;clusterParams.farPlane=1000;
         auto projection=glm::make_mat4(f.unjitteredVP)*glm::inverse(glm::make_mat4(f.constants.view));clusterParams.tanHalfFovX=1.0f/projection[0][0];clusterParams.tanHalfFovY=1.0f/projection[1][1];
         clusterParams.gridX=preset.clusterX;clusterParams.gridY=preset.clusterY;clusterParams.gridZ=preset.clusterZ;clusterParams.capacity=preset.clusterCapacity;clusterParams.lightCount=n;clusterAddress=lighting::upload(c,clusterParams);
-        // Without a guide the served receiver has no lobes, so it never writes slot 11; shader validation wants the slot bound.
-        scene.setLobeGuideInputs(slot.lobeGuide?slot.lobeGuide->gpuAddress():paramsAddress,paramsAddress);
         if(rt){restirConsumer->prepare(f.slot,diServed[Shade]);clusterConsumer->prepare(f.slot,clusterServed);}
     }
     void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];const auto& v=views.at(frame.view).previous;t->setAddress(paramsAddress,0);t->setAddress(currentSurfaces()->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoirs->gpuAddress(),5);t->setAddress(v.surfaces->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);/* without a guide the binding is never read (DI_LOBE_GUIDE_VALID clear); shader validation wants it set */t->setAddress((f.lobeGuide?f.lobeGuide:currentSurfaces())->gpuAddress(),16);}
@@ -419,10 +430,13 @@ struct DirectLightingPasses::Impl {
     }
     void bind(MetalGraphExecutor& e){auto& f=slots[frame.slot];if(traceMotion)for(auto ref:motionTraceRefs)if(ref.valid())e.bindBuffer(ref,f.motionTrace);const auto& v=views.at(frame.view);e.bindBuffer(sourceRef,f.source);e.bindBuffer(lightsRef,f.lights);e.bindBuffer(emittersRef,f.emitters);e.bindBuffer(aliasRef,f.alias);e.bindBuffer(surfaceRef,currentSurfaces());e.bindBuffer(freshRef,f.fresh);e.bindBuffer(temporalRef,v.next.reservoirs);e.bindBuffer(spatialRef,f.spatial);e.bindBuffer(cellRef,f.cells);e.bindBuffer(indexRef,f.indices);e.bindBuffer(historyRef,v.previous.reservoirs);e.bindBuffer(previousSurfaceRef,v.previous.surfaces);e.bindBuffer(rankRef,ranks);if(lobeGuideRef.valid())e.bindBuffer(lobeGuideRef,f.lobeGuide);if(lobeReadbackRef.valid())e.bindBuffer(lobeReadbackRef,f.lobeReadback);if(options.debugLighting)e.bindBuffer(checkRef,f.check);e.bindBuffer(signalErrorsRef,f.signalErrors);}
 };
-DirectLightingPasses::DirectLightingPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,a,sh,o)){}
+DirectLightingPasses::DirectLightingPasses(MetalContext& c, PipelineCache& p, const SceneRenderer& scene,
+                                           const MeshRenderer& mesh, VisibilityRenderer& visibility,
+                                           AccelerationStructures* rt, ShadowPasses& shadows, const LaunchOptions& options)
+    : impl_(std::make_unique<Impl>(c, p, scene, mesh, visibility, rt, shadows, options)) {}
 DirectLightingPasses::~DirectLightingPasses()=default;
 void DirectLightingPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void DirectLightingPasses::prepareFrame(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const ShadowPasses::Frame& f){impl_->prepare(g,s,l,f);}
+void DirectLightingPasses::prepareFrame(const GpuScene& g,const SceneStore& s,std::span<const GPULight> l,const RenderView& f){impl_->prepare(g,s,l,f);}
 void DirectLightingPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d){impl_->add(g,v,d);}
 void DirectLightingPasses::addMotionReadback(rg::RenderGraph& g,u32 stage){impl_->addMotionReadback(g,stage);}
 void DirectLightingPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
@@ -432,6 +446,9 @@ MTL::Buffer* DirectLightingPasses::lightsBuffer()const{return impl_->slots[impl_
 u32 DirectLightingPasses::lightCount()const{return impl_->params.lightCount;}u32 DirectLightingPasses::lightRevision()const{return impl_->lightScene.radianceRevision;}u64 DirectLightingPasses::version()const{return impl_->graphVersion;}
 bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocalLighting; }
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
+ForwardFrameInputs::Guide DirectLightingPasses::receiverGuide() const {
+    return ForwardFrameInputs::Guide::forReceiver(impl_->slots[impl_->frame.slot].lobeGuide, impl_->paramsAddress);
+}
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
 u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion; }
 u32 DirectLightingPasses::activationFeatureUnion(const SceneStore& store) const { return impl_->activationUnion(store); }
@@ -451,7 +468,6 @@ bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) 
         [&](u32 receiverMask) { return i.requestReceiver(receiverMask); });
 }
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
-void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }
 pipe::PipelineHandle DirectLightingPasses::requestDecalReceiver(const SceneStore& store) { return impl_->requestDecalReceiver(store); }
 void DirectLightingPasses::prewarmDecalActivation(const SceneStore& store) { impl_->prewarmDecalActivation(store); }

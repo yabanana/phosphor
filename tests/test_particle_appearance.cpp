@@ -574,7 +574,7 @@ TEST_CASE("F16 33a e: the order and the screen radii under the engine camera") {
         const TableRun run = runWithTable(x.name, 120);
         GPUParticleParams params{};
         params.capacity = run.capacity;
-        fillParticleOrderParams(params, view.data(), 0.05f);
+        fillParticleOrderParams(params, view.data(), 0.05f, ParticleOrderMode::Sorted);
         const ParticleOrderReference reference = particleOrderReference(run.pool, params);
         CHECK(reference.order == x.order);
         CHECK(reference.shift == 12u);
@@ -787,7 +787,7 @@ TEST_CASE("F16 33a h: the export of engine-form dumps") {
         params.dt = ParticleValidation::Step;
         params.emitterCount = static_cast<u32>(run.emitters.size());
         params.frameIndex = static_cast<u32>(frame);
-        fillParticleOrderParams(params, view.data(), camera.getNear());
+        fillParticleOrderParams(params, view.data(), camera.getNear(), ParticleOrderMode::Sorted);
 
         ParticleDumpInfo info;
         info.step = row.steps;

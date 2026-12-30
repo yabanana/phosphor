@@ -1,33 +1,16 @@
 #include "platform/metal/debug_overlays.h"
+#include "platform/metal/argument_table.h"
 #include "diagnostics/overlay_math.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "rendergraph/pass_context.h"
 
-#include <stdexcept>
-#include <string>
-
 namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) { return NS::String::string(s, NS::UTF8StringEncoding); }
-
 // Argument table slots; must match shaders/overlay.metal.
 constexpr NS::UInteger kBindConstants = 0;
-
-MTL4::ArgumentTable* makeTable(MetalContext& context, NS::UInteger buffers, NS::UInteger textures,
-                               const char* label) {
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(buffers);
-    d->setMaxTextureBindCount(textures);
-    d->setLabel(str(label));
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTable* table = context.device()->newArgumentTable(d, &error);
-    d->release();
-    if (!table) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return table;
-}
 
 MTL::ResourceID textureId(rg::PassContext& ctx, rg::TextureRef ref) {
     return static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID();
@@ -84,8 +67,8 @@ DebugOverlays::DebugOverlays(MetalContext& context, PipelineCache& pipelines) : 
     desc.functions[0] = "overlay_tilecost";
     d.tileCost = pipelines.request(desc);
 
-    d.compositeArgs = makeTable(context, 1, 1, "Overlay composite arguments");
-    d.computeArgs   = makeTable(context, 1, 3, "Overlay tile cost arguments");
+    d.compositeArgs = newArgumentTable(context.device(), 1, 1, "Overlay composite arguments");
+    d.computeArgs   = newArgumentTable(context.device(), 1, 3, "Overlay tile cost arguments");
 }
 
 DebugOverlays::~DebugOverlays() {

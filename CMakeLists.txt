@@ -80,6 +80,8 @@ add_library(phosphor_core STATIC
     src/renderer/particle_check.cpp
     src/renderer/particle_order_reference.cpp
     src/renderer/history_registry.cpp
+    src/renderer/view_history.cpp
+    src/renderer/surface_epochs.cpp
     src/renderer/exposure.cpp
     src/renderer/gpu_scene.cpp
     src/renderer/lobe_guide_reference.cpp
@@ -163,8 +165,10 @@ add_library(phosphor_core STATIC
     src/testbench/million_instances.cpp
     src/testbench/pbr_grid.cpp
     src/testbench/scenario_catalogue.cpp
+    src/testbench/scene_lighting.cpp
     src/testbench/scene_viewer.cpp
     src/testbench/stress_test.cpp
+    src/testbench/bench_run.cpp
     src/testbench/testbench.cpp
     src/testbench/torus_demo.cpp
 )

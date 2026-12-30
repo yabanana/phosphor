@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_scene_buffers.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_size.h"
 #include "renderer/render_modes.h"
 #include "rendergraph/render_graph.h"
 
@@ -17,10 +18,12 @@
 #include <vector>
 
 namespace phosphor {
+struct LaunchOptions;
 
 class GpuScene;
 class PipelineCache;
 class SceneStore;
+class ForwardFrameInputs;
 
 // ---------------------------------------------------------------------------
 // SceneRenderer -- the scene's GPU work on Metal 4.
@@ -52,17 +55,15 @@ class SceneStore;
 class SceneRenderer {
 public:
     struct FrameParams {
-        u32         slot   = 0;     // frame slot (per-frame buffers)
-        u32         width  = 0;
-        u32         height = 0;
-        GpuDrivenMode mode = GpuDrivenMode::Off;
-        GPUCullParams cull{};       // planes etc. (slotCount filled here)
-        const float* motionSinCos = nullptr; // SCENE_MOTION_CLASSES * 2 values
-        SceneCorruption corrupt = SceneCorruption::None; // self-check negative controls (this frame only)
+        u32 slot;
+        RenderSize::Extent render;
+        GpuDrivenMode mode;
+        const GPUCullParams& cull;
+        std::span<const float, SCENE_MOTION_CLASSES * 2> motionSinCos;
+        SceneCorruption corrupt;
     };
 
-    SceneRenderer(MetalContext& context, PipelineCache& pipelines, u32 salt = 0, bool genericOnly = false,
-                  std::optional<u32> forceVariant = std::nullopt);
+    SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options);
     ~SceneRenderer();
 
     SceneRenderer(const SceneRenderer&) = delete;
@@ -74,10 +75,11 @@ public:
     void loadScene(const SceneStore& store);
 
     /// Frame: stage the store's deltas, write constants/lights/parameters into
-    /// the frame ring, bind everything, choose the forward variant.  `store`
+    /// the frame ring, and choose the forward variant. Completes the table
+    /// addresses in `constants` after staging can reallocate the scene. The store
     /// must stay alive until the frame is encoded.  Returns the bytes the CPU
     /// wrote for the scene (deltas, copies, constants, lights).
-    u64 prepareFrame(const SceneStore& store, std::span<const GPULight> lights, const FrameConstants& constants,
+    u64 prepareFrame(const SceneStore& store, std::span<const GPULight> lights, FrameConstants& constants,
                      MTL::GPUAddress textureTable, const FrameParams& params);
 
     // --- Render graph (Engine::declareFrameGraph) ----------------------------------
@@ -85,7 +87,7 @@ public:
     /// update, Scene transforms, and with on Instance cull + Draw build).
     /// F6: `afterCull` (mesh path) declares its passes right after Instance
     /// cull and returns the buffer holding the draw gate, which Draw build
-    /// then reads (see setDrawGate).
+    /// then reads. The physical address comes from the current frame.
     void addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,
                           const std::function<rg::BufferRef(rg::RenderGraph&)>& afterCull = {});
     /// F6: the instance cull flags and visible list of the graph (read by the
@@ -111,9 +113,14 @@ public:
     /// Forward draws, chunk `chunk` of `chunks` (F2.5): off splits the bucket
     /// list, on splits each class range.
     void encode(MTL4::RenderCommandEncoder* encoder, u32 chunk = 0, u32 chunks = 1) const;
-    /// F4.7: the same draws (same bindings, viewport, cull state, ICB) with
-    /// another pipeline.  With `depthTest` the reverse-Z depth state is used.
-    void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride = nullptr) const;
+    struct OverlayLighting {
+        MTL::GPUAddress params;
+        std::array<MTL::ResourceID, 4> textures; // sun, direct, front GI, back GI
+    };
+    /// Reuse the scene draws with another pipeline. A lit overlay owns its lighting for this draw only.
+    void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest,
+                       MTL::DepthStencilState* depthOverride = nullptr,
+                       const std::optional<OverlayLighting>& lighting = std::nullopt) const;
     /// F16 ticket 13b (directive N9): the GPU-driven branch of encodeForward with the CALLER's pipeline, table, depth state
     /// and viewport: sets the pipeline, binds `table` for Vertex | Fragment, sets `depth` (when non-null) and `viewport`
     /// through the tracked helpers, and executes the three class ranges of the frame's ICB in class order (one
@@ -136,16 +143,8 @@ public:
     void setIcbRayTracing(bool on) { buffers_.setIcbRayTracing(on); }
 
     // --- F6 mesh path -------------------------------------------------------------
-    /// Address of the draw gate word for this frame's Draw build (default: a
-    /// constant 1, every bucket drawn).  The mesh path passes its overflow
-    /// word, so the ICB stays empty unless the meshlet candidates overflowed.
-    void setTemporalInputs(MTL::GPUAddress previousInstances, MTL::GPUAddress temporalParams);
-    /// F15.1 (ticket 06): the lobe guide buffer and the frame's GPUDIParams, read by the indexed overflow
-    /// receivers of scenes with material features (forward_di_receiver_guide_fs).
-    void setLobeGuideInputs(MTL::GPUAddress guide, MTL::GPUAddress diParams);
-    void setLightingInputs(MTL::GPUAddress params, MTL::Texture* sun, MTL::Texture* local, MTL::Texture* gi, MTL::Texture* giBack);
+    void bindFrameInputs(const ForwardFrameInputs& inputs);
     [[nodiscard]] MTL::Buffer* indexBuffer() const { return indexBuffer_; }
-    void setDrawGate(MTL::GPUAddress gate) { drawGate_ = gate; }
     /// The indexed fallback of one cull class inside the mesh path's render
     /// encoder: forward pipeline, forward arguments, the class's ICB range.
     /// The caller has set the class's cull state and the depth state.
@@ -153,21 +152,17 @@ public:
     u32 encodeFallbackClass(MTL4::RenderCommandEncoder* encoder, u32 cullClass) const;
     [[nodiscard]] MTL::GPUAddress frameConstantsAddress() const { return frameConstants_; }
     [[nodiscard]] MTL::GPUAddress lightsAddress() const { return lightsAddress_; }
-    /// F16 ticket 14a: the FrameConstants record uploaded at frameConstantsAddress() this frame (the engine's constants with
-    /// materialExtensions and vertexColors set): the source of the transparent fragments' copy.
+    /// The uploaded constants include the vertex-colour stream used by the transparent draw.
+    // Current lighting frame only. Valid until the next scene load or preparation.
+    [[nodiscard]] std::span<const float> worldMatrices() const { return worldMatrices_; }
     [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
-    /// F15: the DFG table as a buffer (FrameConstants::dfgTable).
-    [[nodiscard]] MTL::GPUAddress dfgTableAddress() const { return dfgTable_->gpuAddress(); }
-    /// F15.1 (ticket 10): the sheen albedo table as a buffer (FrameConstants::sheenTable).
-    [[nodiscard]] MTL::GPUAddress sheenTableAddress() const { return sheenTable_->gpuAddress(); }
     /// F15.1: the material extension buffer (FrameConstants::materialExtensions); 0 without extended materials.
     [[nodiscard]] MTL::GPUAddress materialExtensionsAddress() const {
         return buffers_.extensions() ? buffers_.extensions()->gpuAddress() : 0;
     }
     [[nodiscard]] MTL::Buffer* vertexBuffer() const { return vertexBuffer_; }
     /// F15 closure (COLOR_0): the per-vertex colour stream (float4 per vertex, parallel to vertexBuffer()); null without COLOR_0.
-    [[nodiscard]] MTL::Buffer* vertexColorBuffer() const { return vertexColorBuffer_; }
     [[nodiscard]] MTL::GPUAddress vertexColorsAddress() const { return vertexColorBuffer_ ? vertexColorBuffer_->gpuAddress() : 0; }
     [[nodiscard]] bool vertexColorInUse() const { return (pipelineUnion_ & FEATURE_UNION_VERTEX_COLOR) != 0u; }
     [[nodiscard]] MTL::Buffer* meshBuffer() const { return meshBuffer_; }
@@ -188,10 +183,6 @@ public:
     // --- Diagnostics -------------------------------------------------------------
     [[nodiscard]] u32 lastTriangleCount() const { return lastTriangles_; }
     [[nodiscard]] bool usingFallback() const { return usingFallback_; }
-    /// F16.46 (WP UNION) review round 1 (R5): false on the visibility path, whose frames never encode the forward pipeline: prepareFrame
-    /// makes serve()'s requests without serving (no fallback use counted) and unionPipelinesReady asks for nothing.
-    void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
-    [[nodiscard]] bool forwardEncoded() const { return forwardEncoded_; }
     void requestAllVariants();
     [[nodiscard]] static MTL::PixelFormat depthFormat() { return MTL::PixelFormatDepth32Float; }
     [[nodiscard]] const GpuSceneBuffers& buffers() const { return buffers_; }
@@ -224,7 +215,9 @@ private:
     u32                       featureUnion_ = 0, pipelineUnion_ = 0;
     MTL::RenderPipelineState* pipeline_ = nullptr;
     bool                      usingFallback_ = false;
-    bool                      forwardEncoded_ = true; // R5: setForwardEncoded
+    const bool lighting_;
+    std::vector<float> worldMatrices_;
+    const bool forwardEncoded_; // Visibility still requests variants but never serves the forward pipeline.
     MTL::DepthStencilState*   depthState_ = nullptr;
     MTL4::ArgumentTable*      arguments_  = nullptr; // forward + overlays
 
@@ -253,11 +246,10 @@ private:
     rg::BufferRef   graphData_;
     rg::BufferRef   graphFrame_;
     GpuDrivenMode   graphMode_ = GpuDrivenMode::Off;
-    // F6: draw gate (setDrawGate), constant-1 default.
+    // Indexed rendering without meshlets and the transparent ICB draw every visible bucket.
     MTL::Buffer*    drawGateOpen_ = nullptr;
     MTL::Buffer*    dfgTable_ = nullptr; // F15: shared, written once at creation
     MTL::Buffer*    sheenTable_ = nullptr; // F15.1 (ticket 10): shared, written once at creation
-    MTL::GPUAddress drawGate_     = 0;
     MTL::GPUAddress frameConstants_ = 0;
     MTL::GPUAddress lightsAddress_  = 0;
     FrameConstants  frameConstantsData_{}; // F16 ticket 14a: the record uploaded at frameConstants_
@@ -266,7 +258,11 @@ private:
 
     // Frame state (prepareFrame -> encode*).
     const SceneStore* store_ = nullptr;
-    FrameParams       frame_{};
+    struct {
+        u32 slot;
+        RenderSize::Extent render;
+        GpuDrivenMode mode;
+    } frame_{};
     u32               slotCount_   = 0;
     u32               cullGroups_  = 0;
     u32               motionCount_ = 0;

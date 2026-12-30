@@ -32,7 +32,7 @@ class AtmospherePasses {
     // AFTER all source producers prepared their current frame; epochs compare
     // full tuples (no XOR/hash cancellation), not buffer-ring slot identity.
     // A prepared frame must be encoded: the next one of its view reads what its passes write.
-    void prepareFrame(const ShadowPasses::Frame&,u64 geometryEpoch,u64 materialEpoch);
+    void prepareFrame(const RenderView&,u64 geometryEpoch,u64 materialEpoch);
     rg::TextureRef addToGraph(rg::RenderGraph&,rg::TextureRef linearHdr,rg::TextureRef depth);
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] u64 version()const;

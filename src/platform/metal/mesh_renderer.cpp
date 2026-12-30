@@ -1,4 +1,5 @@
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/argument_table.h"
 #include "options/launch_options.h"
 #include "renderer/feature_serve.h"
 
@@ -13,6 +14,7 @@
 #include "platform/metal/render_state_tracker.h"
 #include "platform/metal/scene_renderer.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/forward_frame_inputs.h"
 #include "renderer/mesh_upload.h"
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
@@ -33,45 +35,11 @@ namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) { return NS::String::string(s, NS::UTF8StringEncoding); }
-
-MTL4::ArgumentTable* newTable(MTL::Device* device, u32 buffers, u32 textures, const char* label) {
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(buffers);
-    if (textures) d->setMaxTextureBindCount(textures);
-    d->setLabel(str(label));
-    MTL4::ArgumentTable* t = device->newArgumentTable(d, &error);
-    d->release();
-    if (!t) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return t;
-}
-
 pipe::PipelineDesc kernelDesc(const char* function) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;
     d.label     = function;
     d.functions = {function, "", ""};
-    return d;
-}
-
-/// Mesh pipeline of the mesh path: the forward desc's constants (variant) and
-/// output, object + mesh + fragment functions and the meshlet limits.
-bool gObjectStage  = true;  // spike S2 variant (one MeshRenderer per process)
-bool gTriangleCull = false; // F6.3 option
-
-pipe::PipelineDesc meshDesc(const pipe::PipelineDesc& forward, const char* label) {
-    pipe::PipelineDesc d = forward;
-    d.kind                   = pipe::PipelineKind::Mesh;
-    d.label                  = label;
-    d.functions              = {MESHLET_OBJECT_FN, MESHLET_MESH_FN, "forward_fs"};
-    d.indirectCommandBuffers = false;
-    d.mesh = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
-    if (gTriangleCull) d.functions[1] = MESHLET_MESH_TRICULL_FN;
-    if (!gObjectStage) {
-        d.functions = {"", MESHLET_MESH_DIRECT_FN, "forward_fs"};
-        d.mesh      = {0, MESHLET_MESH_GROUP, 0, 0};
-    }
     return d;
 }
 
@@ -83,30 +51,45 @@ u64 grow(u64 have, u64 need) { return need <= have ? have : std::max<u64>(need +
 
 } // namespace
 
+/// Mesh pipeline of the mesh path: the forward desc's constants (variant) and
+/// output, object + mesh + fragment functions and the meshlet limits.
+pipe::PipelineDesc MeshRenderer::meshDesc(const pipe::PipelineDesc& forward, const char* label) const {
+    pipe::PipelineDesc d = forward;
+    d.kind                   = pipe::PipelineKind::Mesh;
+    d.label                  = label;
+    d.functions              = {MESHLET_OBJECT_FN, MESHLET_MESH_FN, "forward_fs"};
+    d.indirectCommandBuffers = false;
+    d.mesh = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
+    if (options_.meshletTriangleCull) d.functions[1] = MESHLET_MESH_TRICULL_FN;
+    if (!options_.meshletObjectStage) {
+        d.functions = {"", MESHLET_MESH_DIRECT_FN, "forward_fs"};
+        d.mesh      = {0, MESHLET_MESH_GROUP, 0, 0};
+    }
+    return d;
+}
+
 pipe::PipelineDesc MeshRenderer::visibilityRasterDesc(u32 pass, bool textureTransform) const {
     auto d = meshDesc(pipe::forward::genericDesc(rg::Format::R32Uint), "Visibility raster");
     d.functions[0] = pass == 1 ? "visibility_object_opaque" : "visibility_object_alpha";
     d.functions[1] = "visibility_mesh";
     d.functions[2] = pass == 1 ? "visibility_opaque_fs" :
-        options_.lightingReceivers ? (textureTransform ? "visibility_alpha_lit_tt_fs" : "visibility_alpha_lit_fs")
+        lightingReceivers_ ? (textureTransform ? "visibility_alpha_lit_tt_fs" : "visibility_alpha_lit_fs")
                                    : (textureTransform ? "visibility_alpha_tt_fs" : "visibility_alpha_fs");
     return d;
 }
 
-MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options)
-    : context_(context), pipelines_(pipelines), scene_(scene), options_(options) {
-    gObjectStage  = options_.objectStage;
-    gTriangleCull = options_.triangleCull;
-    if (!options_.objectStage && options_.cull != MeshletCull::Off) {
+MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene,
+                           const LaunchOptions& options, HiZBuilder::Backend hiz)
+    : context_(context), pipelines_(pipelines), scene_(scene), options_(options), hizBackend_(hiz),
+      debugView_(options.debugView == MeshletDebugView::RT ? MeshletDebugView::None : options.debugView),
+      lightingReceivers_(opaqueLightingReceivers(options)) {
+    if (!options_.meshletObjectStage && options_.meshletCull != MeshletCull::Off) {
         throw std::runtime_error("--meshlet-object off (spike S2) needs --meshlet-cull off");
-    }
-    if (options_.forceVariant && *options_.forceVariant >= pipe::forward::variantCount()) {
-        throw std::runtime_error("--force-variant: expected 0.." + std::to_string(pipe::forward::variantCount() - 1));
     }
     generic_ = pipelines_.request(meshDesc(pipe::forward::genericDesc(rg::Format::BGRA8Srgb), "Meshlet forward (generic)"));
     variants_.assign(pipe::forward::variantCount(), pipe::INVALID_PIPELINE);
     if (options_.visibility) {
-        if (!options_.objectStage || options_.triangleCull || options_.debugView != MeshletDebugView::None)
+        if (!options_.meshletObjectStage || options_.meshletTriangleCull || debugView_ != MeshletDebugView::None)
             throw std::runtime_error("Visibility needs the object-stage mesh path without triangle-cull/debug views");
         for (u32 pass = 1; pass <= 2; ++pass)
             (pass == 1 ? visibilityOpaque_ : visibilityAlpha_) = pipelines_.request(visibilityRasterDesc(pass));
@@ -124,7 +107,6 @@ MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, Scen
     kBCount_    = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_COUNT));
     kBScan_     = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_SCAN));
     kBWrite_    = pipelines_.request(kernelDesc(KERNEL_MESHLET_B_WRITE));
-    MTL::Device* device = context_.device();
     {
         pipe::PipelineDesc d;
         d.kind      = pipe::PipelineKind::Render;
@@ -132,20 +114,20 @@ MeshRenderer::MeshRenderer(MetalContext& context, PipelineCache& pipelines, Scen
         d.functions = {"hiz_view_vs", "hiz_view_fs", ""};
         d.output(0, rg::Format::BGRA8Srgb);
         hizView_      = pipelines_.request(d);
-        hizViewTable_ = newTable(device, 1, 1, "Hi-Z view arguments");
+        hizViewTable_ = newArgumentTable(context_.device(), 1, 1, "Hi-Z view arguments");
         hizViewParams_ = context_.memory().newBuffer(sizeof(GPUHiZParams), MTL::ResourceStorageModeShared,
                                                      MemoryCategory::Other, "Hi-Z view parameters");
     }
-    candTable_     = newTable(device, MB_BIND_COUNT, 0, "Meshlet candidates arguments");
-    bTable_        = newTable(device, MB_BIND_COUNT, 0, "Meshlet B arguments");
-    drawTables_[0] = newTable(device, MR_BIND_COUNT, 1, "Meshlet phase A arguments");
-    drawTables_[1] = newTable(device, MR_BIND_COUNT, 1, "Meshlet phase B arguments");
+    candTable_     = newArgumentTable(context_.device(), MB_BIND_COUNT, 0, "Meshlet candidates arguments");
+    bTable_        = newArgumentTable(context_.device(), MB_BIND_COUNT, 0, "Meshlet B arguments");
+    drawTables_[0] = newArgumentTable(context_.device(), MR_BIND_COUNT, 1, "Meshlet phase A arguments");
+    drawTables_[1] = newArgumentTable(context_.device(), MR_BIND_COUNT, 1, "Meshlet phase B arguments");
     // The pyramid exists in every mesh-path mode (frustum/off bind it without
     // reading it, so the object shader's texture slot is always valid).
-    hizViews_[0] = std::make_unique<HiZBuilder>(context_, pipelines_, options_.hiz);
+    hizViews_[0] = std::make_unique<HiZBuilder>(context_, pipelines_, hizBackend_);
     hiz_ = hizViews_[0].get();
-    LOG_INFO("Mesh path: meshlet cull %s, Hi-Z %s, debug view %s", meshletCullName(options_.cull), hiz_->backendName(),
-             meshletDebugViewName(options_.debugView));
+    LOG_INFO("Mesh path: meshlet cull %s, Hi-Z %s, debug view %s", meshletCullName(options_.meshletCull), hiz_->backendName(),
+             meshletDebugViewName(debugView_));
 }
 
 MeshRenderer::~MeshRenderer() {
@@ -157,13 +139,19 @@ MeshRenderer::~MeshRenderer() {
     context_.memory().release(hizViewParams_, MemoryCategory::Other);
 }
 
+bool MeshRenderer::twoPhase() const { return options_.meshletCull == MeshletCull::TwoPhase; }
+
+MeshletCorruption MeshRenderer::frameCorruption() const {
+    return frame_.selfCheck ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
+}
+
 void MeshRenderer::requestAllVariants() {
     if (options_.visibility && !pipelines_.harvesting())
         return;
     for (u32 i = 0; i < variants_.size(); ++i) {
         if (variants_[i] == pipe::INVALID_PIPELINE) {
             variants_[i] = pipelines_.request(meshDesc(
-                pipe::forward::pipelineDesc(pipe::forward::variantAt(i), rg::Format::BGRA8Srgb, options_.salt), "Meshlet forward"));
+                pipe::forward::pipelineDesc(pipe::forward::variantAt(i), rg::Format::BGRA8Srgb, options_.pipelineSalt), "Meshlet forward"));
         }
     }
 }
@@ -299,8 +287,8 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
                         : grow(capacity_, std::max<u64>(capacity, 1));
     const u32 slot = static_cast<u32>(grow(slotCap_, std::max<u32>(slotCount, 1)));
     // These controls empty a list capacity on their own (prepareFrame).
-    const bool forced = options_.corrupt == MeshletCorruption::Count || options_.corrupt == MeshletCorruption::TCount ||
-                        options_.corrupt == MeshletCorruption::OCount;
+    const bool forced = options_.debugMeshletsCorrupt == MeshletCorruption::Count || options_.debugMeshletsCorrupt == MeshletCorruption::TCount ||
+                        options_.debugMeshletsCorrupt == MeshletCorruption::OCount;
     const bool overflow = meshletOverflowPossible(capacity, cap, forced);
     if (overflow != overflowPossible_) {
         overflowPossible_ = overflow;
@@ -323,7 +311,7 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
             swap(f.bList, cap * sizeof(GPUMeshletCandidate), "Meshlet B list");
             swap(f.bSums, candGroups * 3 * sizeof(u32), "Meshlet B sums");
             // Bound by every draw, written only on check frames (MESHLET_CULL_RECORD).
-            swap(f.decisions, options_.checks ? cap * 2 * sizeof(u32) : 0, "Meshlet decisions (self-check)");
+            swap(f.decisions, options_.debugMeshlets ? cap * 2 * sizeof(u32) : 0, "Meshlet decisions (self-check)");
         }
         if (slot != slotCap_ || !f.groupSums) swap(f.groupSums, groups * 3 * sizeof(u32), "Meshlet group sums");
         if (!f.ranges) {
@@ -344,11 +332,13 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
 
 void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, const FrameParams& params) {
     PH_ZONE("Meshlet prepare");
-    frame_ = params;
+    frame_.slot = params.slot;
+    frame_.render = params.size.render;
+    frame_.selfCheck = params.selfCheck;
     if (params.viewIndex >= hizViews_.size())
         throw std::invalid_argument("Hi-Z view index outside registry");
     if (!hizViews_[params.viewIndex])
-        hizViews_[params.viewIndex] = std::make_unique<HiZBuilder>(context_, pipelines_, options_.hiz);
+        hizViews_[params.viewIndex] = std::make_unique<HiZBuilder>(context_, pipelines_, hizBackend_);
     hiz_ = hizViews_[params.viewIndex].get();
     if (store.structureVersion() != structureVersion_ || !frames_[0].candidates) {
         structureVersion_ = store.structureVersion();
@@ -356,12 +346,10 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     }
     if (store.materialsChanged()) updateMaskedMaterials(store);
     prepareTransparentList(params); // F16 ticket 08
-    const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
-    const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
-    if (hiz_->resize(allocationWidth, allocationHeight))
-        frame_.historyValid = false;
+    const auto [allocationWidth, allocationHeight] = params.size.backing();
+    const bool resized = hiz_->resize(allocationWidth, allocationHeight);
     if (allocationWidth != width_ || allocationHeight != height_) {
-        if (options_.checks) {
+        if (options_.debugMeshlets) {
             GpuMemory& m = context_.memory();
             for (MTL::Buffer** b : {&check_.history, &check_.current, &check_.next, &check_.depth}) {
                 if (*b) m.release(*b, MemoryCategory::Other);
@@ -380,10 +368,14 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     groups_          = std::max(1u, (slotCount_ + MESHLET_SCAN_GROUP - 1) / MESHLET_SCAN_GROUP);
     candidateGroups_ = static_cast<u32>(std::max<u64>(1, (capacity_ + MESHLET_SCAN_GROUP - 1) / MESHLET_SCAN_GROUP));
 
-    GPUMeshletCullParams p = params.cull;
-    std::memcpy(p.prevViewProj, params.prevViewProj, sizeof(p.prevViewProj));
-    p.viewport[0]       = static_cast<float>(params.width);
-    p.viewport[1]       = static_cast<float>(params.height);
+    GPUMeshletCullParams p{};
+    std::memcpy(p.viewProj, scene_.frameConstantsData().viewProjection, sizeof(p.viewProj));
+    std::memcpy(p.prevViewProj, params.history.previousViewProjection.data(), sizeof(p.prevViewProj));
+    std::memcpy(p.planes, params.cull.planes, sizeof(p.planes));
+    std::memcpy(p.cameraPosition, params.cull.cameraPosition, sizeof(p.cameraPosition));
+    p.nearPlane         = params.cull.nearPlane;
+    p.viewport[0]       = static_cast<float>(frame_.render.width);
+    p.viewport[1]       = static_cast<float>(frame_.render.height);
     p.hizSize[0]        = hiz_->width0();
     p.hizSize[1]        = hiz_->height0();
     p.hizLevels         = hiz_->levels();
@@ -391,18 +383,16 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     p.groupCount        = groups_;
     p.candidateCapacity = static_cast<u32>(std::min<u64>(capacity_, 0xFFFFFFFFull));
     p.candidateGroups   = candidateGroups_;
-    p.flags &= ~(MESHLET_CULL_FRUSTUM | MESHLET_CULL_CONE | MESHLET_CULL_OCCLUSION | MESHLET_CULL_HISTORY_VALID |
-                 MESHLET_CULL_DEBUG_ALL | MESHLET_CULL_SIZE | MESHLET_CULL_RECORD);
-    if (options_.cull != MeshletCull::Off) p.flags |= MESHLET_CULL_FRUSTUM | MESHLET_CULL_CONE;
-    if (options_.cull != MeshletCull::Off && options_.minPixels > 0.0f) {
+    if (options_.meshletCull != MeshletCull::Off) p.flags |= MESHLET_CULL_FRUSTUM | MESHLET_CULL_CONE;
+    if (options_.meshletCull != MeshletCull::Off && options_.meshletMinPixels > 0.0f) {
         p.flags |= MESHLET_CULL_SIZE;
-        p.minPixels = options_.minPixels;
+        p.minPixels = options_.meshletMinPixels;
     }
-    if (options_.cull == MeshletCull::TwoPhase) {
+    if (twoPhase()) {
         p.flags |= MESHLET_CULL_OCCLUSION;
-        if (frame_.historyValid) p.flags |= MESHLET_CULL_HISTORY_VALID;
+        if (params.history.valid && !resized) p.flags |= MESHLET_CULL_HISTORY_VALID;
     }
-    if (options_.debugView == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
+    if (debugView_ == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
     if (frame_.selfCheck) p.flags |= MESHLET_CULL_RECORD;
     const MeshletCorruption corrupt = frameCorruption();
     p.corruptId = corrupt == MeshletCorruption::Id ? 1u : 0u;
@@ -436,8 +426,6 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         params_ = s.gpu;
         std::memcpy(frames_[params.slot].cullParams->contents(), &p, sizeof(p));
     }
-    // Draw gate: the F5 ICB draws only on overflow.
-    scene_.setDrawGate(frames_[params.slot].gate->gpuAddress());
 
     if (options_.visibility) {
         pipeline_ = pipelines_.render(visibilityOpaque_);
@@ -469,25 +457,25 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     } else {
         // Pipelines: the forward variant of the frame (SceneRenderer chose it),
         // generic meanwhile; debug views use the debug pipeline.
-        const u32 vi = options_.forceVariant ? *options_.forceVariant : scene_.forwardVariantIndex();
-        pipe::PipelineHandle &handle = options_.genericOnly ? generic_ : variants_[vi];
+        const u32 vi = scene_.forwardVariantIndex();
+        pipe::PipelineHandle &handle = options_.debugPipelineFallback ? generic_ : variants_[vi];
         if (handle == pipe::INVALID_PIPELINE) {
             handle = pipelines_.request(meshDesc(
-                pipe::forward::pipelineDesc(pipe::forward::variantAt(vi), rg::Format::BGRA8Srgb, options_.salt),
+                pipe::forward::pipelineDesc(pipe::forward::variantAt(vi), rg::Format::BGRA8Srgb, options_.pipelineSalt),
                 "Meshlet forward"));
         }
         const bool debug =
-            options_.debugView == MeshletDebugView::Meshlets || options_.debugView == MeshletDebugView::Cull;
+            debugView_ == MeshletDebugView::Meshlets || debugView_ == MeshletDebugView::Cull;
         // F15.1: the scene's feature union specialises the meshlet forward pipeline too.
         const pipe::PipelineHandle served = featurePipelines_.serve(
-            pipelines_, options_.genericOnly ? 1000u : vi, handle, scene_.pipelineFeatureUnion(), [&] {
-                return meshDesc(options_.genericOnly
+            pipelines_, options_.debugPipelineFallback ? 1000u : vi, handle, scene_.pipelineFeatureUnion(), [&] {
+                return meshDesc(options_.debugPipelineFallback
                                     ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb)
                                     : pipe::forward::pipelineDesc(pipe::forward::variantAt(vi), rg::Format::BGRA8Srgb,
-                                                                  options_.salt),
-                                options_.genericOnly ? "Meshlet forward (generic)" : "Meshlet forward");
+                                                                  options_.pipelineSalt),
+                                options_.debugPipelineFallback ? "Meshlet forward (generic)" : "Meshlet forward");
             });
-        usingFallback_ = !debug && (options_.genericOnly || !pipelines_.isFinal(served));
+        usingFallback_ = !debug && (options_.debugPipelineFallback || !pipelines_.isFinal(served));
         pipeline_ = pipelines_.render(debug ? debug_ : served);
         if (!pipeline_)
             pipeline_ = pipelines_.render(generic_);
@@ -521,6 +509,15 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         MTL::Texture* tex = ph == 0 ? hiz_->history() : hiz_->current();
         if (tex) t->setTexture(tex->gpuResourceID(), MR_TEX_HIZ);
     }
+}
+
+MTL::GPUAddress MeshRenderer::drawGateAddress() const {
+    auto* gate = frames_[frame_.slot].gate;
+    return gate ? gate->gpuAddress() : 0;
+}
+
+void MeshRenderer::bindFrameInputs(const ForwardFrameInputs& inputs) {
+    inputs.bindMesh(drawTables_);
 }
 
 GPUMeshletCounters MeshRenderer::counters(u32 slot) const {
@@ -560,7 +557,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
     readbackRef_ = graph.importBuffer("Meshlet check readback", {u64(width) * height * 4 + 3 * hiz_->readbackBytes()},
                                       ImportOutput);
     // Self-check: the history phase A will test against (check frames only).
-    if (options_.checks) graph.addPass(
+    if (options_.debugMeshlets) graph.addPass(
         "Meshlet check history", PassType::Blit,
         [&](PassBuilder& b) {
             b.read(hizHistoryRef_, Usage::CopySrc, StageBlit);
@@ -612,7 +609,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
                 b.read(scene_.dataRef(), Usage::ShaderRead, StageObject | StageMesh | StageFragment);
                 b.read(graphFrame_, Usage::IndirectArgs, StageObject | StageMesh);
                 b.read(phase == 0 ? hizHistoryRef_ : hizCurrentRef_, Usage::ShaderRead, StageObject);
-                b.setProfileShaders(options_.lightingReceivers ?
+                b.setProfileShaders(lightingReceivers_ ?
                     "visibility_object_alpha,visibility_mesh,visibility_alpha_lit_fs" :
                     "visibility_object_alpha,visibility_mesh,visibility_alpha_fs");
             },
@@ -671,7 +668,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
             });
     }
     // F6.7 --debug-view hiz: the new history pyramid (final depth), one level.
-    if (two && options_.debugView == MeshletDebugView::HiZ) {
+    if (two && debugView_ == MeshletDebugView::HiZ) {
         graph.addPass(
             "Hi-Z view", PassType::Raster,
             [&](PassBuilder& b) {
@@ -692,11 +689,11 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
                 scene_.countCommands(3);
             });
-    } else if (options_.debugView == MeshletDebugView::HiZ) {
+    } else if (debugView_ == MeshletDebugView::HiZ) {
         LOG_WARN("--debug-view hiz needs --meshlet-cull two-phase (no pyramid otherwise)");
     }
     // Self-check: the final depth and the pyramids, copied only on check frames.
-    if (options_.checks) graph.addPass(
+    if (options_.debugMeshlets) graph.addPass(
         "Meshlet check readback", PassType::Blit,
         [&](PassBuilder& b) {
             b.read(depthRef_, Usage::CopySrc, StageBlit);
@@ -721,7 +718,6 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
     return depthRef_;
 }
 
-void MeshRenderer::bindFrame(MetalGraphExecutor&, u32) const {}
 
 // ---- encoding --------------------------------------------------------------------------
 
@@ -800,7 +796,7 @@ void MeshRenderer::encodeRaster(MTL4::RenderCommandEncoder *enc, u32 phase, bool
     // Fused render groups share the encoder: the tracker skips a state the encoder already holds (tickets 20/22).
     if (metal_state::setDepthStencil(enc, scene_.depthState())) ++n;
     if (metal_state::setViewport(
-            enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.width), static_cast<double>(frame_.height), 0.0, 1.0}))
+            enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.render.width), static_cast<double>(frame_.render.height), 0.0, 1.0}))
         ++n;
     // Cull state per class, tracked from Metal's defaults (clockwise, none):
     // validation rejects redundant changes (as SceneRenderer::encodeForward).
@@ -832,7 +828,7 @@ void MeshRenderer::encodeRaster(MTL4::RenderCommandEncoder *enc, u32 phase, bool
         }
         t->setAddress(f.ranges->gpuAddress() + draw * sizeof(GPUMeshletDrawRange), MR_RANGE);
         enc->setArgumentTable(t, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
-        if (options_.objectStage) {
+        if (options_.meshletObjectStage) {
             enc->drawMeshThreadgroups(f.args->gpuAddress() + draw * 3 * sizeof(u32), objectGroup, meshGroup);
         } else {
             enc->drawMeshThreadgroups(f.args->gpuAddress() + (MESHLET_ARGS_DIRECT + c * 3) * sizeof(u32),

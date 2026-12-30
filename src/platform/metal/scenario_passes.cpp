@@ -1,4 +1,5 @@
 #include "platform/metal/scenario_passes.h"
+#include "platform/metal/argument_table.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
@@ -15,8 +16,6 @@ namespace phosphor {
 
 namespace {
 
-NS::String* str(const char* s) { return NS::String::string(s, NS::UTF8StringEncoding); }
-
 // Argument table slots; must match shaders/scenario.metal.
 constexpr NS::UInteger kBindArgs       = 0;
 constexpr NS::UInteger kBindColorIn    = 0;  // .. +SYNTH_COLOR_INPUTS
@@ -26,18 +25,6 @@ constexpr NS::UInteger kTextureSlots   = 13;
 static_assert(kBindDepthIn == kBindColorIn + SYNTH_COLOR_INPUTS);
 static_assert(kBindStorageOut == kBindDepthIn + SYNTH_DEPTH_INPUTS);
 static_assert(kTextureSlots == kBindStorageOut + SYNTH_STORAGE_OUTPUTS);
-
-MTL4::ArgumentTable* makeTable(MetalContext& context, NS::UInteger buffers, NS::UInteger textures, const char* label) {
-    MTL4::ArgumentTableDescriptor* d = MTL4::ArgumentTableDescriptor::alloc()->init();
-    d->setMaxBufferBindCount(buffers);
-    d->setMaxTextureBindCount(textures);
-    d->setLabel(str(label));
-    NS::Error* error = nullptr;
-    MTL4::ArgumentTable* table = context.device()->newArgumentTable(d, &error);
-    d->release();
-    if (!table) throw std::runtime_error(std::string("Failed to create argument table ") + label);
-    return table;
-}
 
 MTL::DepthStencilState* depthState(MetalContext& context, MTL::CompareFunction compare, bool write) {
     MTL::DepthStencilDescriptor* d = MTL::DepthStencilDescriptor::alloc()->init();
@@ -77,8 +64,8 @@ ScenarioPasses::ScenarioPasses(MetalContext& context, PipelineCache& pipelines, 
     desc.functions[0] = "synth_cs";
     compute_ = pipelines_.request(desc);
 
-    rasterArgs_  = makeTable(context_, 1, kTextureSlots, "Scenario raster arguments");
-    computeArgs_ = makeTable(context_, 1, kTextureSlots, "Scenario compute arguments");
+    rasterArgs_  = newArgumentTable(context_.device(), 1, kTextureSlots, "Scenario raster arguments");
+    computeArgs_ = newArgumentTable(context_.device(), 1, kTextureSlots, "Scenario compute arguments");
     depthWrite_  = depthState(context_, MTL::CompareFunctionGreater, true); // reverse-Z
     depthTest_   = depthState(context_, MTL::CompareFunctionGreaterEqual, false);
     depthOff_    = depthState(context_, MTL::CompareFunctionAlways, false);

@@ -12,7 +12,6 @@
 #include "renderer/decal_mask.h"
 #include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
-#include "scene/camera.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -21,13 +20,6 @@
 namespace phosphor {
 
 namespace {
-
-// The largest render area the frames can take: the last backing when a frame has set one, else the drawable times --reference-scale.
-void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u32 drawableHeight, u32 referenceScale, u32& width, u32& height) {
-    const u32 scale = std::max(1u, referenceScale);
-    width = backingWidth != 0 ? backingWidth : std::max(32u, drawableWidth * scale);
-    height = backingHeight != 0 ? backingHeight : std::max(32u, drawableHeight * scale);
-}
 
 // Requests the DECALS site handles (never served here); true when every one is final.  The raster twins are included: the overflow fallbacks
 // through requestDecalResolve, the DI receivers beside the guides kernel.
@@ -74,13 +66,12 @@ void Engine::initF16Decals() {
 
 void Engine::loadF16Decals() {
     if (!decals_) return;
-    u32 width = 0, height = 0;
-    allocationExtent(renderBackingWidth_, renderBackingHeight_, context_->width(), context_->height(), options_.referenceScale, width, height);
+    const auto [width, height] = graphKey_.size.decalCapacity({context_->width(), context_->height()}, options_.referenceScale);
     decals_->loadScene(*ecs_, *store_, width, height);
     // F16 closure (rule O7): a bench that creates its decals after setup (decal-clip, decal-appear, decal-mask-appear, decal-toggle with a toggle
     // period) takes the module's per-slot buffers here, not at the update that creates the first row (frame 60 of a clip: 9 GPU allocations
     // inside the measured frames).  The module stays inactive: its first row still activates it, as a counted structure change (syncF16Decals).
-    if (activeBench_->createsDecalsLate()) decals_->reserve(width, height);
+    if (run_->bench().createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
     if (decals_->hasRows()) {
         (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt), *visibility_, directLighting_.get(), *pipelines_, *store_);
@@ -91,14 +82,13 @@ void Engine::loadF16Decals() {
 
 void Engine::syncF16Decals() {
     if (!decals_) return;
-    u32 width = 0, height = 0;
-    allocationExtent(renderBackingWidth_, renderBackingHeight_, context_->width(), context_->height(), options_.referenceScale, width, height);
+    const auto [width, height] = graphKey_.size.decalCapacity({context_->width(), context_->height()}, options_.referenceScale);
     const u64 events = decals_->allocationEvents();
     decals_->sync(*ecs_, *store_, width, height);
-    if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a run-time activation (counted with or without the buffer allocation)
+    if (decals_->allocationEvents() != events) recorder_.structureChanged(); // a run-time activation (counted with or without the buffer allocation)
 }
 
-void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWidth, u32 renderHeight, float mipBias) {
+void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, RenderSize size, float mipBias) {
     constants.decalFrame = 0; // the value of every frame without the pass: the uploaded constants stay byte-identical
     if (!decals_) return;
     // F16 ticket 38b1: the DECALS site handles of the frame (requested, never served here) decide the presence together with 37's kernels.
@@ -107,17 +97,15 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     if (decals_->hasRows()) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
     decals_->setSitesReady(sitesReady);
     const u64 events = decals_->allocationEvents();
-    decals_->prepareFrame(slot, constants, camera_->getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
+    const auto backing = size.backing();
+    decals_->prepareFrame(slot, constants, run_->camera().getNear(), size.render.width, size.render.height,
+                          backing.width, backing.height, mipBias);
     constants.decalFrame = decals_->frameAddress();
-    if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a growth of the mask capacity
+    if (decals_->allocationEvents() != events) recorder_.structureChanged(); // a growth of the mask capacity
     // The sites take the DECALS marker exactly while the pass is present: all or nothing.
     const bool applied = decals_->present();
     visibility_->setDecalsApplied(applied);
     if (directLighting_) directLighting_->setDecalsApplied(applied && requestGuides);
-}
-
-void Engine::bindF16Decals() {
-    if (decals_ && decals_->present()) decals_->bindFrame(*graphExecutor_);
 }
 
 void Engine::addF16DecalPasses() {

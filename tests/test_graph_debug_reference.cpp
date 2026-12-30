@@ -1,3 +1,4 @@
+#include "diagnostics/self_check.h"
 #include "rendergraph/graph_debug_reference.h"
 #include "rendergraph/render_graph.h"
 
@@ -70,4 +71,25 @@ TEST_CASE("graph debug reference: exact and sensitive to the frame and to single
     // Row sums propagate: changing one input value changes the whole row.
     CHECK(expandValue(1, 3, 4) != expandValue(2, 3, 4));
     CHECK(fillValue(1, 2, 3) != fillValue(1, 2, 4));
+}
+
+TEST_CASE("graph probes: reused slots and shutdown match the old pending frame ring") {
+    for (u32 attempts = 0; attempts <= 12; ++attempts) {
+        for (u32 losses = 0; losses < (1u << attempts); ++losses) {
+            std::array<std::optional<u64>, 3> written{};
+            u64 submitted = 0;
+            for (u32 i = 0; i < attempts; ++i) {
+                if (losses & (1u << i)) continue;
+                const auto slot = static_cast<u32>(submitted % written.size());
+                CHECK(lastProbeFrame<3>(submitted, slot) == written[slot]);
+                written[slot] = submitted++;
+            }
+            for (u32 slot = 0; slot < written.size(); ++slot)
+                CHECK(lastProbeFrame<3>(submitted, slot) == written[slot]);
+        }
+    }
+    const u64 limit = u64{1} << 32;
+    CHECK(lastProbeFrame<3>(limit + 3, 1) == limit);
+    CHECK(lastProbeFrame<3>(limit + 3, 2) == limit + 1);
+    CHECK(lastProbeFrame<3>(limit + 3, 0) == limit + 2);
 }

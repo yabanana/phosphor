@@ -716,7 +716,7 @@ TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the bind
         if (!inOrderOnce(bodyAfter(c, "voidEngine::initF16Glass(){"), {"if(transparency_){transparency_->setPyramidSource(opaquePyramid_.get());",
                                                                        "transparency_->setDepthCopySource(depthCopy_.get());"}))
             return false;
-        return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){"),
+        return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(RenderSizesize){"),
                            {"if(particles_&&particles_->softFade())consumers|=OpaqueDepthCopy::SoftParticles;",
                             "if(store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;", "depthCopy_->setConsumers(consumers);"});
     };

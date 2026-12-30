@@ -6,6 +6,9 @@
 #include "support/frame_scene.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
+#include "renderer/surface_epochs.h"
+#include "renderer/transform_math.h"
+#include "renderer/transform_reference.h"
 #include "renderer/scene_upload_route.h"
 #include "core/log_pacing.h"
 #include "scene/components.h"
@@ -436,6 +439,9 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 
 
         w.sync();
         const SceneSyncStats& st = w.store.stats();
+        CHECK(st.instanceRecords == w.store.instanceDeltas().size());
+        CHECK(st.nodeRecords == w.store.nodeDeltas().size());
+        CHECK(st.dirtyRoots == w.store.dirtyRoots().size());
         if (f > 0 && w.store.structureVersion() != lastVersion) ++res.relocations;
         lastVersion = w.store.structureVersion();
         if (st.fullInstances) ++res.fullFrames; else if (st.instanceRecords) ++res.deltaFrames;
@@ -2911,4 +2917,202 @@ TEST_CASE("Store: the extension groups reserved at the load are all used") {
     addExtended();
     w.frame();
     CHECK(w.store.extensionGroupCapacity() > capacity);
+}
+
+TEST_CASE("rf.74a.epochs") {
+    World world;
+    const auto root = world.add(0, {}, glm::vec3(1), 0, true);
+    const auto child = world.child(root, 1, {0, 1, 0});
+    SurfaceEpochs epochs;
+    SurfaceEpochs::Sources sources{.scene = 1};
+    GiEnvironment sky;
+    GPULight sun{};
+    u32 sampled = 0;
+    const auto advance = [&] {
+        world.frame();
+        epochs.update(world.store, sources, std::span(&sun, 1), sky, sampled);
+    };
+    const auto expect = [&](u64 geometry, u64 material, u64 signal) {
+        CHECK(epochs.geometry() == geometry);
+        CHECK(epochs.material() == material);
+        CHECK(epochs.signal() == signal);
+    };
+
+    expect(1, 1, 1);
+    advance();
+    expect(2, 2, 2);
+    advance();
+    expect(2, 2, 2);
+
+    SUBCASE("a child transform, a parent transform and ongoing procedural motion") {
+        world.move(child, {0, 2, 0});
+        advance();
+        expect(3, 2, 3);
+        world.move(root, {2, 0, 0});
+        advance();
+        expect(4, 2, 4);
+        world.addMotion(root);
+        advance();
+        expect(5, 2, 5);
+        advance();
+        expect(6, 2, 6);
+    }
+    SUBCASE("material edit then simultaneous changes advance the signal once each") {
+        world.ecs.getComponent<MaterialComponent>(root).roughnessFactor = 0.8f;
+        advance();
+        expect(2, 3, 3);
+        world.move(root, {1, 0, 0});
+        world.ecs.getComponent<MaterialComponent>(root).roughnessFactor = 0.4f;
+        sky.skyRadiance[0] = 0.5f;
+        ++sources.pipeline;
+        advance();
+        expect(3, 4, 4);
+        advance();
+        expect(3, 4, 4);
+    }
+    SUBCASE("a lost upload forces both revisions even without a new edit") {
+        world.store.requestFullUpload();
+        advance();
+        expect(3, 3, 3);
+        advance();
+        expect(3, 3, 3);
+    }
+    SUBCASE("each external source can change alone") {
+        ++sources.scene;
+        advance();
+        expect(2, 2, 3);
+        ++sources.rtGeometry;
+        advance();
+        expect(2, 2, 4);
+        ++sources.pipeline;
+        advance();
+        expect(2, 2, 5);
+        ++sampled;
+        advance();
+        expect(2, 2, 6);
+        ++sky.externalRevision;
+        advance();
+        expect(2, 2, 7);
+        sun.intensity = 0.25f;
+        advance();
+        expect(2, 2, 8);
+        advance();
+        expect(2, 2, 8);
+    }
+}
+
+TEST_CASE("frame preparation: GI receives the lighting epoch, independent of geometry and scene reloads") {
+    World world;
+    const auto root = world.add(0);
+    SurfaceEpochs surface;
+    SurfaceEpochs::Sources sources{.scene = 1};
+    GiEnvironment sky;
+    GPULight sun{};
+    u32 sampled = 0;
+    const auto next = [&] {
+        world.frame();
+        return surface.update(world.store, sources, std::span(&sun, 1), sky, sampled);
+    };
+    CHECK(next() == 1);
+    world.move(root, {2, 0, 0});
+    CHECK(next() == 1);
+    CHECK(surface.signal() == 3);
+    ++sources.scene;
+    ++sources.pipeline;
+    world.store.clear();
+    CHECK(next() == 1);
+    CHECK(surface.signal() == 4);
+    ++sampled;
+    CHECK(next() == 2);
+    ++sky.externalRevision;
+    sun.intensity = 1;
+    CHECK(next() == 3);
+    sky.continuousCelestialUpdate = true;
+    CHECK(next() == 3);
+    sun.intensity = 0;
+    CHECK(next() == 4);
+}
+
+TEST_CASE("lighting worlds: one slot table agrees bitwise with the independent breadth-first reference") {
+    World w;
+    std::vector<float> worlds, reference;
+    const auto compare = [&](double t) {
+        w.frame();
+        std::array<float, SCENE_MOTION_CLASSES * 2> phases;
+        motionSinCosTable(t, phases.data());
+        referenceWorlds(w.store, phases.data(), reference);
+        worlds.reserve(reference.size());
+        const auto before = g_allocs.load();
+        g_countAllocs.store(true);
+        w.store.evaluateWorlds(phases, worlds);
+        g_countAllocs.store(false);
+        CHECK(g_allocs.load() == before);
+        REQUIRE(worlds.size() == reference.size());
+        if (!worlds.empty()) CHECK(std::memcmp(worlds.data(), reference.data(), worlds.size() * sizeof(float)) == 0);
+    };
+    compare(0);
+    const auto root = w.add(2);
+    const auto moving = w.add(1);
+    auto leaf = root;
+    for (u32 depth = 1; depth < SCENE_MAX_LEVELS; ++depth)
+        leaf = w.child(leaf, depth % 3, {1, float(depth), 3});
+    const auto sibling = w.child(root, 0, {3, 0, -2});
+    const auto removed = w.child(moving, 2, {0, 4, 1});
+    compare(0);
+    REQUIRE(w.store.maxDepth() == SCENE_MAX_LEVELS - 1);
+    w.addMotion(root, 0.25f, SCENE_MOTION_CLASSES - 1);
+    w.addMotion(moving, 1.0f, 0);
+    compare(0.125);
+    compare(8.5);
+    w.ecs.destroyEntity(removed);
+    w.move(sibling, {-4, 0, 1});
+    w.ecs.removeComponent<HierarchyComponent>(leaf);
+    compare(9.25);
+    for (int i = 0; i < 75; ++i) w.child(moving, 0, {float(i), 4, 2});
+    compare(9.5);
+    w.store.requestFullUpload();
+    compare(10);
+    w.ecs.clear();
+    w.store.clear();
+    compare(0);
+}
+
+TEST_CASE("lighting worlds: a static table survives a clean sync, movement and missed uploads invalidate it") {
+    World w;
+    const auto root = w.add(1);
+    const auto child = w.child(root, 0, {3, 0, 0});
+    std::array<float, SCENE_MOTION_CLASSES * 2> phases;
+    std::vector<float> cache, reference;
+    const auto check = [&](double time, bool changed) {
+        w.frame();
+        motionSinCosTable(time, phases.data());
+        CHECK(w.store.worldsChanged() == changed);
+        const auto& s = w.store.stats();
+        const bool previousSignal = s.structure || s.fullInstances || !w.store.instanceDeltas().empty() ||
+                                    !w.store.motionSlots().empty() || !w.store.dirtyRoots().empty();
+        CHECK(w.store.instanceGeometryChanged() == previousSignal);
+        if (cache.empty() || w.store.worldsChanged()) w.store.evaluateWorlds(phases, cache);
+        referenceWorlds(w.store, phases.data(), reference);
+        REQUIRE(cache.size() == reference.size());
+        CHECK(std::memcmp(cache.data(), reference.data(), cache.size() * sizeof(float)) == 0);
+    };
+    w.frame(); // scene load
+    check(0, false);
+    check(1, false);
+    w.move(child, {4, 0, 0});
+    check(2, true);
+    check(3, false);
+    w.move(root, {2, 0, 0});
+    w.frame(); // lost drawable
+    REQUIRE(w.store.stats().hasGpuWork());
+    w.store.requestFullUpload();
+    check(4, true);
+    CHECK_FALSE(w.store.stats().instancesOrMaterialsChanged);
+    check(5, false);
+    w.addMotion(root);
+    check(6, true);
+    check(7, true);
+    w.ecs.removeComponent<MotionComponent>(root);
+    check(8, true);
+    check(9, false);
 }

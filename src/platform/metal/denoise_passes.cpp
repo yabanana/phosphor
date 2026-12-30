@@ -23,7 +23,7 @@ struct DenoisePasses::Impl {
     // The first iterations (strides 1, 2 and 4) cache their stencil in threadgroup memory; the wider ones run denoise_atrous.
     static constexpr std::array<const char*,3> Cached{"denoise_atrous_tile1","denoise_atrous_tile2","denoise_atrous_guide4"};
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
-    ShadowPasses::Frame frame{};u64 graphVersion=1,signalEpoch=0;
+    RenderView frame{};u64 graphVersion=1,signalEpoch=0;
     u64 resets=0; // part of every revision: a frame draws one view, but its reset is for all of them
     bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticGeneric=false;
     u32 cachedIterations=Cached.size(); // fewer under the reference diagnostics
@@ -151,7 +151,7 @@ struct DenoisePasses::Impl {
         s.params.frameIndex=u32(frame.index);s.address=lighting::upload(c,s.params);
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
     }
-    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;resets+=f.reset;signalEpoch=in.signalEpoch;
+    void prepare(const RenderView& f,const FrameInputs& in){frame=f;resets+=f.reset;signalEpoch=in.signalEpoch;
         resolveLobe(in.lobeFeatures,in.lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=HistoryRegistry::MaxViews||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
@@ -298,7 +298,7 @@ struct DenoisePasses::Impl {
 };
 DenoisePasses::DenoisePasses(MetalContext& c,PipelineCache& p,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,o)){}
 DenoisePasses::~DenoisePasses()=default;
-void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,const FrameInputs& in){impl_->prepare(f,in);}
+void DenoisePasses::prepareFrame(const RenderView& f,const FrameInputs& in){impl_->prepare(f,in);}
 std::array<rg::TextureRef,4> DenoisePasses::addSignals(rg::RenderGraph& g,const std::array<rg::TextureRef,4>& s,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->addSignals(g,s,m,b,metadata,lobeGuide);}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
 bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_;

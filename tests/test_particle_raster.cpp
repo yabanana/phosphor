@@ -422,7 +422,7 @@ TEST_CASE("F16 33b L4: the view words of the near cull") {
     for (size_t i = 0; i < view.size(); ++i) view[i] = static_cast<float>(i);
     GPUParticleParams viewOnly = filled(0x5A);
     const GPUParticleParams untouched = filled(0x5A);
-    fillParticleViewParams(viewOnly, view.data(), 0.25f);
+    fillParticleOrderParams(viewOnly, view.data(), 0.25f, ParticleOrderMode::Identity);
     const std::array<u32, 64> got  = wordsOf(viewOnly);
     const std::array<u32, 64> base = wordsOf(untouched);
     CHECK(std::bit_cast<float>(got[16]) == -2.0f);
@@ -437,7 +437,7 @@ TEST_CASE("F16 33b L4: the view words of the near cull") {
         CHECK(got[w] == base[w]);
     }
     GPUParticleParams sorted = filled(0x5A);
-    fillParticleOrderParams(sorted, view.data(), 0.25f);
+    fillParticleOrderParams(sorted, view.data(), 0.25f, ParticleOrderMode::Sorted);
     const std::array<u32, 64> order = wordsOf(sorted);
     for (const size_t w : {16u, 17u, 18u, 19u, 27u}) {
         CAPTURE(w);
@@ -1107,9 +1107,8 @@ bool particlePassesOk(const std::string& code, const std::string& raw) {
     if (!inOrderOnce(activate, {"drawOffset=particleDrawRegionOffset(capacity,orderMode==ParticleOrderMode::Sorted);zeroDrawRegion();",
                                 "readiness.push_back(drawArgs);"}))
         return false;
-    const std::string prepare = bodyAfter(code, "voidprepareFrame(u32slot,u64frameIndex){");
-    if (!inOrderOnce(prepare, {"fillParticleOrderParams(params,orderView.data(),orderNear);",
-                               "if(orderMode!=ParticleOrderMode::Sorted)fillParticleViewParams(params,orderView.data(),orderNear);",
+    const std::string prepare = bodyAfter(code, "voidprepareFrame(u32slot,constFrame&frame){");
+    if (!inOrderOnce(prepare, {"fillParticleOrderParams(params,frame.constants.view,frame.nearPlane,orderMode);",
                                "frameSource=control.sourcePool();", "drawPool=pools[frameSource^1u]->gpuAddress();",
                                "control.recordSlot(slot);"}))
         return false;
@@ -1141,7 +1140,7 @@ TEST_CASE("F16 33b P2: the particle module's draw arguments") {
                                  raw));
     CHECK_FALSE(particlePassesOk(damage(code, "if(orderMode==ParticleOrderMode::Identity)encodeDrawArgs(encoder);", ""), raw));
     CHECK_FALSE(particlePassesOk(
-        damage(code, "if(orderMode!=ParticleOrderMode::Sorted)fillParticleViewParams(params,orderView.data(),orderNear);", ""), raw));
+        damage(code, "fillParticleOrderParams(params,frame.constants.view,frame.nearPlane,orderMode);", ""), raw));
 }
 
 namespace {
@@ -1213,7 +1212,7 @@ TEST_CASE("F16 33b P4: the particle draw's encoding") {
 
 namespace {
 bool lanesOk(const std::string& oit, const std::string& particles) {
-    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     if (!inOrderOnce(prepare, {"shadows_->prewarmCoverageMap(false);", "if(particles_&&particles_->capacity()!=0u)transparency_->requestParticles(false);",
                                "noteF16ActivationAllocations(allocationsBefore,true);", "facts.forcePresent=",
                                "facts.particleEmitters=particles_&&particles_->present();", "transparency_->prepareFrame(facts,params);"}))

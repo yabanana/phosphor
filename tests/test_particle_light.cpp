@@ -1084,11 +1084,11 @@ bool modulePinsOk(const std::string& code) {
     const std::string ready = bodyAfter(code, "[[nodiscard]]boolready()const{");
     if (countOf(ready, "if(!particleLightReady(lit,lightServedFinal()))returnfalse;") != 1u) return false;
     if (ready.find("if(!particleLightReady(lit,lightServedFinal()))returnfalse;") > ready.find("returntrue;")) return false;
-    const std::string prepare = bodyAfter(code, "voidprepareFrame(u32slot,u64frameIndex){");
-    if (!inOrderOnce(prepare, {"if(orderMode!=ParticleOrderMode::Sorted)fillParticleViewParams(params,orderView.data(),orderNear);",
-                               "if(lit)fillParticleLightParams(params,lightLights,lightEnvironment,lightRtServed,lightGi!=nullptr);",
+    const std::string prepare = bodyAfter(code, "voidprepareFrame(u32slot,constFrame&frame){");
+    if (!inOrderOnce(prepare, {"if(!active||!control.present())return;", "fillParticleOrderParams(params,frame.constants.view,frame.nearPlane,orderMode);",
+                               "if(lit)fillParticleLightParams(params,frame.lights,frame.sky,lightRtServed,lightGi!=nullptr);",
                                "if(checkEnabled)lastParams=params;", "paramsAddress=lighting::upload(context,params);",
-                               "control.recordSlot(slot);", "if(lit)prepareLighting(slot);"}))
+                               "control.recordSlot(slot);", "if(lit)prepareLighting(frame.slotCapacity);"}))
         return false;
     const std::string sync = bodyAfter(code, "[[nodiscard]]boolsync(constECS&ecs,floatdt,u32frameIndex){");
     if (!inOrderOnce(sync, {"updateCollision(ecs);", "updateLighting(ecs);", "returncontrol.sync("})) return false;
@@ -1111,8 +1111,7 @@ bool modulePinsOk(const std::string& code) {
                            "returnDrawRefs{impl_->currentRef,impl_->orderRef,impl_->graphLit?impl_->litRef:rg::BufferRef{}};",
                            "b.lit=m.graphLit&&m.litRecords?m.litRecords->gpuAddress():0;",
                            "if(graphLit&&checkLit)encoder->copyFromBuffer(litRecords,0,checkLit,0,static_cast<u64>(copied)*sizeof(GPUParticleLit));",
-                           "(void)writeParticleLitDump(dumpDirectory,",
-                           "voidParticlePasses::setLightingFrame(std::span<constGPULight>lights,conststd::array<float,3>&environment,u32slotCapacity){if(!impl_->lit)return;impl_->lightLights.assign(lights.begin(),lights.end());"});
+                           "(void)writeParticleLitDump(dumpDirectory,"});
 }
 } // namespace
 
@@ -1120,12 +1119,12 @@ TEST_CASE("F16 35a P3: the particle module") {
     const std::string code = codeOf("src/platform/metal/particle_passes.cpp");
     CHECK(modulePinsOk(code));
     CHECK_FALSE(modulePinsOk(damage(code, "if(!particleLightReady(lit,lightServedFinal()))returnfalse;", "")));
-    const std::string fill = "if(lit)fillParticleLightParams(params,lightLights,lightEnvironment,lightRtServed,lightGi!=nullptr);";
+    const std::string fill = "if(lit)fillParticleLightParams(params,frame.lights,frame.sky,lightRtServed,lightGi!=nullptr);";
     const std::string upload = "paramsAddress=lighting::upload(context,params);";
     CHECK_FALSE(modulePinsOk(damage(damage(code, fill, ""), upload, upload + fill)));
     CHECK_FALSE(modulePinsOk(damage(code, "if(graphLit)executor.bindBuffer(litRef,litRecords);", "")));
     CHECK_FALSE(modulePinsOk(damage(code, "+impl_->lightVersion", "")));
-    CHECK_FALSE(modulePinsOk(damage(code, "if(!impl_->lit)return;impl_->lightLights", "impl_->lightLights")));
+    CHECK_FALSE(modulePinsOk(damage(code, "if(lit)fillParticleLightParams(", "fillParticleLightParams(")));
 }
 
 namespace {
@@ -1151,10 +1150,8 @@ bool lanes35Ok(const std::string& oit, const std::string& particles, const std::
                             "particles_->setLightingSources(rt_.get(),gi_.get());",
                             "transparency_->setParticleSource(particles_.get());"}))
         return false;
-    const std::string lighting = bodyAfter(particles, "voidEngine::prepareF16ParticleLighting(constGiEnvironment&environment){");
-    if (lighting != "if(particles_)particles_->setLightingFrame(lights_,environment.skyRadiance,store_->slotCapacity());") return false;
-    if (countOf(engine, "prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(),options_));prepareF16Particles(frame.slot,frame.index);") != 1u)
-        return false;
+    if (!inOrderOnce(engine, {"constautosky=sceneLighting_.environment(", "if(particles_)particles_->prepareFrame(frame.slot,{.constants=constants,.nearPlane=nearPlane,",
+                              ".lights=lights_,.sky=sky.lighting.skyRadiance,.slotCapacity=store_->slotCapacity()});"})) return false;
     const std::string add = bodyAfter(oit, "voidEngine::addF16TransparencyPasses(){");
     return inOrderOnce(add, {"constParticlePasses::DrawRefsparticle=particles_->drawRefs();", "draw.particleLit=particle.lit;",
                              "draw.particlePool=particle.pool;draw.particleLists=particle.lists;}"});
@@ -1166,8 +1163,6 @@ TEST_CASE("F16 35a P5: the lanes") {
     const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
     const std::string engine    = codeOf("src/app/engine.cpp");
     CHECK(lanes35Ok(oit, particles, engine));
-    const std::string first  = "prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(),options_));";
-    const std::string second = "prepareF16Particles(frame.slot,frame.index);";
-    CHECK_FALSE(lanes35Ok(oit, particles, damage(engine, first + second, second + first)));
+    CHECK_FALSE(lanes35Ok(oit, particles, damage(engine, ".sky=sky.lighting.skyRadiance,", ".sky={},")));
     CHECK_FALSE(lanes35Ok(damage(oit, "draw.particleLit=particle.lit;", ""), particles, engine));
 }

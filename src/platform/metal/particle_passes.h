@@ -40,7 +40,7 @@ class PipelineCache;
 // of renderer/particle_collide.h) instead of particle_update, reads 23b's opaque depth copy (and the geometric-normal guide while the
 // shadow module exists) and sets the consumer bit OpaqueDepthCopy::ParticleCollision (the glass lane).  Readiness (R20) adds the depth
 // kernel's pipeline and the copy's presence (`setDepthCopyReady`); every flip of the collision state moves version().  The camera
-// (`setCollisionCamera`) and the graph refs (`setCollisionInputs`) are handed over once per frame.  Nothing of it is requested,
+// comes from prepareFrame and the graph references from setCollisionInputs.  Nothing of it is requested,
 // uploaded or declared while no emitter collides.
 //
 // Ticket 31b (--debug-particles N, --debug-particles-dump DIR, --debug-particles-corrupt order|seed|drop): check() reads the pool
@@ -52,7 +52,7 @@ class PipelineCache;
 // Ticket 32 (depth ordering; on by default since ticket 33b, owner decision E3, see particleOrderMode): with `--particle-sort on` a
 // "Particle order" pass follows the step and writes the draw-order list (pool indices, back to front by view-depth slice) into the
 // private buffer "Particle order lists" (renderer/particle_order_reference.h, five kernels in shaders/particle_order.metal); the view
-// comes from setOrderView (FrameConstants::view and the near plane) through GPUParticleParams::viewRow.  With `--particle-sort off`
+// comes from prepareFrame (FrameConstants::view and the near plane) through GPUParticleParams::viewRow.  With `--particle-sort off`
 // the buffer holds the identity list and no pass exists.  --debug-particles N adds a sort field to the check line (the list read back
 // and compared with particleOrderReference) and --debug-particles-dump DIR writes `order-<frame>.bin`.
 //
@@ -93,13 +93,20 @@ public:
     [[nodiscard]] bool sync(const ECS& ecs, float dt, u32 frameIndex);
     /// F16 closure (OIT5, third review item 1): the frame of the last sync was never produced: ParticleStepControl::dropUnsubmittedSync.
     void dropUnsubmittedSync();
-    /// Only while present(): the slot's counters header, the emitter table and the step constants.
-    void prepareFrame(u32 slot, u64 frameIndex);
-    /// Ticket 32: the frame's FrameConstants::view and the camera near plane, before prepareFrame; stored, used only in mode Sorted.
-    void setOrderView(const float view[16], float nearPlane);
+    // Borrowed only for prepareFrame. The view orders the particles, the jittered projection tests depth.
+    struct Frame {
+        const FrameConstants& constants;
+        float nearPlane;
+        u32 width, height;
+        bool guide;
+        std::span<const GPULight> lights;
+        const std::array<float, 3>& sky;
+        u32 slotCapacity;
+    };
+    void prepareFrame(u32 slot, const Frame& frame);
     /// Only while present(): the persistent imports and the "Particle step" pass.
     void addToGraph(rg::RenderGraph& graph);
-    /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
+    /// Rebind after graph compilation. Does nothing while the pass is absent.
     void bindFrame(MetalGraphExecutor& executor);
     /// The counters of `slot`'s previous frame (the frame completed).  False = the GPU did not write the step.
     [[nodiscard]] bool consumeCounters(u32 slot);
@@ -108,21 +115,13 @@ public:
     void setDepthCopyReady(bool ready);
     /// Ticket 34: the scene holds an emitter with EMITTER_FLAG_COLLIDE_DEPTH (the consumer bit of the opaque depth copy), valid after sync().
     [[nodiscard]] bool collidesWithDepth() const;
-    /// Ticket 34: the matrix the depth was rendered with (jitter included), the active region and whether the guide normal exists; before prepareFrame().
-    void setCollisionCamera(const float viewProjection[16], u32 width, u32 height, bool guide);
     /// Ticket 34: the opaque depth copy and the geometric-normal guide of the graph under construction (invalid when absent); before addToGraph().
     void setCollisionInputs(rg::TextureRef depthCopy, rg::TextureRef guide);
     /// F16 ticket 35a: the run-constant sources of the lighting: the acceleration structures (--rt on: particle_light_rt while active())
     /// and the GI passes (a GI mode: the six-axis DDGI mean).  Null = absent.  Once, before the first loadScene / sync.
     void setLightingSources(AccelerationStructures* rt, const GiPasses* gi);
-    /// F16 ticket 35a: the frame's lights (the sun is the first LIGHT_DIRECTIONAL), the declared environment radiance and
-    /// SceneStore::slotCapacity() (the sun ray's rtTrace), every frame before prepareFrame; returns at once without a lit emitter.
-    void setLightingFrame(std::span<const GPULight> lights, const std::array<float, 3>& environment, u32 slotCapacity);
     /// F16 ticket 35a: "Particle lighting" is in the graph built while present() (a lit emitter, the served kernel final).
     [[nodiscard]] bool lit() const;
-    /// F16 ticket 35b: the scene holds an EMITTER_FLAG_LIT emitter (this frame's sync): the engine evaluates the declared environment for
-    /// setLightingFrame only then (the 35a review's item 2).
-    [[nodiscard]] bool litScene() const;
     /// F16 ticket 35b: the scene holds an emitter with GPUEmitter::softDistance > 0 (this frame's sync): the consumer bit
     /// OpaqueDepthCopy::SoftParticles, the readiness term and the particle draw's copy.
     [[nodiscard]] bool softFade() const;
