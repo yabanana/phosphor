@@ -211,41 +211,52 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
 }
 
 TEST_CASE("COLOR_0: probe capture waits for its own raster variant and keeps RT independent") {
-    int plainObject = 0, rayObject = 0, colorObject = 0;
     struct Cache {
         pipe::PipelineRegistry registry{3};
-        pipe::PipelineHandle request(const pipe::PipelineDesc& desc, bool) {
+        bool fallbackOnly = false;
+        pipe::PipelineHandle waited = pipe::INVALID_PIPELINE;
+        pipe::PipelineHandle request(const pipe::PipelineDesc& desc, bool loading) {
+            CHECK(loading);
             return registry.add(pipe::pipelineKey(desc), desc);
         }
+        void waitFinal(pipe::PipelineHandle h) { waited = h; } // Leave publication under test control.
         bool failed(pipe::PipelineHandle h) const { return registry.failed(h); }
-        bool gateReady(pipe::PipelineHandle h) const { return registry.settled(h, false); }
+        bool gateReady(pipe::PipelineHandle h) const { return registry.settled(h, fallbackOnly); }
     } cache;
 
-    ProbeCapturePipelines capture;
+    int plainObject = 0, rayObject = 0, colorObject = 0;
     constexpr auto format = rg::Format::RGBA16Float;
-    const auto plain = capture.request(cache, format, false, false);
-    REQUIRE(plain == 0u); // A valid but wrong program for a coloured scene.
+    ProbeCapturePipelines capture;
+    const auto raster = capture.raster(format);
+    capture.plain = cache.registry.add(pipe::pipelineKey(raster), raster);
+    REQUIRE(capture.plain == 0u); // A valid but wrong program for a coloured scene.
     pipe::PipelineDesc ray;
     ray.kind = pipe::PipelineKind::Compute;
     ray.functions[0] = "reflection_capture_rt";
-    capture.ray = cache.request(ray, false);
-    cache.registry.post({.handle = plain, .object = &plainObject});
+    capture.ray = cache.registry.add(pipe::pipelineKey(ray), ray);
+    cache.registry.post({.handle = capture.plain, .object = &plainObject});
     cache.registry.post({.handle = capture.ray, .object = &rayObject});
     cache.registry.drain();
-    CHECK(capture.request(cache, format, true, true) == capture.ray);
+
+    Loaded loaded;
+    std::vector<unsigned char> red;
+    put(red, std::vector<float>{1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1});
+    load(loaded, twoQuads("VEC4", 5126, false, red), "phosphor_color0_probe.gltf");
+    loaded.scene.sealGeometry();
+    REQUIRE(loaded.scene.hasVertexColors());
+    CHECK(capture.forScene(cache, format, loaded.scene, true) == capture.ray);
+    CHECK(cache.waited == pipe::INVALID_PIPELINE);
     CHECK(cache.registry.size() == 2u);
 
-    const auto colored = capture.request(cache, format, false, true);
-    REQUIRE(colored != plain);
+    const auto colored = capture.forScene(cache, format, loaded.scene, false);
+    REQUIRE(colored != capture.plain);
     REQUIRE(colored < cache.registry.size());
+    CHECK(cache.waited == colored);
     CHECK(cache.registry.desc(colored).functions[0] == "reflection_probe_capture_vs_vc");
     CHECK(cache.registry.desc(colored).functions[1] == "reflection_probe_capture_fs_vc");
     CHECK(cache.registry.desc(colored).color[0].format == format);
     CHECK_FALSE(capture.ready(cache, colored));
-    CHECK(capture.ready(cache, capture.request(cache, format, false, false)));
-    CHECK(capture.ready(cache, capture.request(cache, format, true, true)));
-    CHECK(capture.request(cache, format, false, true) == colored);
-    CHECK(cache.registry.size() == 3u);
+    CHECK(capture.ready(cache, capture.plain));
 
     SUBCASE("completion becomes visible at the next drain") {
         cache.registry.post({.handle = colored, .object = &colorObject});
@@ -253,13 +264,24 @@ TEST_CASE("COLOR_0: probe capture waits for its own raster variant and keeps RT 
         cache.registry.drain();
         CHECK(capture.ready(cache, colored));
         CHECK(cache.registry.get(colored) == &colorObject);
-        CHECK(capture.request(cache, format, false, false) == plain);
+    }
+    SUBCASE("only fallback-only mode accepts the matching flexible program") {
+        cache.registry.post({.handle = colored, .object = &colorObject, .fallback = true});
+        cache.registry.drain();
+        CHECK_FALSE(capture.ready(cache, colored));
+        cache.fallbackOnly = true;
+        CHECK(capture.ready(cache, colored));
+        CHECK(cache.registry.get(colored) == &colorObject);
     }
     SUBCASE("a settled failure cannot publish a plain face instead") {
         cache.registry.post({.handle = colored});
         cache.registry.drain();
         REQUIRE(cache.gateReady(colored));
         CHECK_THROWS_AS(capture.ready(cache, colored), std::runtime_error);
-        CHECK(capture.ready(cache, plain));
     }
+    Loaded plain;
+    load(plain, twoQuads("VEC4", 5126, false, {}, false), "phosphor_plain_probe.gltf");
+    plain.scene.sealGeometry();
+    CHECK(capture.forScene(cache, format, plain.scene, false) == capture.plain);
+    CHECK(cache.registry.size() == 3u);
 }
