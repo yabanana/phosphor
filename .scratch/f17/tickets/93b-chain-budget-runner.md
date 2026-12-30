@@ -82,9 +82,9 @@
    "why": "the graph pass of the display kernel (tone curve, grain): part of the budget"
   },
   {
-   "file": "src/platform/metal/metalfx_denoise.cpp",
-   "find": "\"MetalFX temporal denoised HDR\"",
-   "why": "the graph pass of the MetalFX denoised scaler: with it the pass Temporal reconstruction is absent and the budget counts the MetalFX passes"
+   "file": "tools/f17_presets.py",
+   "find": "\"denoised\": SCENE + LIT + (\"--lighting-denoise\", \"custom\"",
+   "why": "D17 row b requests the production Float32 denoiser and native reconstruction since RF 53."
   },
   {
    "file": "tools/f16_band.py",
@@ -108,7 +108,7 @@
   },
   {
    "file": "tools/gpu_lock.py",
-   "find": "def under_heavy_lock",
+   "find": "if all(os.environ.get(name) != value for name, value in HELD.items()):",
    "why": "under tools/heavy_lock.py run --weight 2 the GPU lock is not taken again: why the commands of this ticket may start the runner with --wait-lock inside a quiet window"
   },
   {
@@ -128,8 +128,8 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "frameGraph_.addPass(\"Denoised roughness channel\"",
-   "why": "the roughness pass of the MetalFX denoised row: a budget pass in the reconstruction group (cold read 93b-r3, q4[1])"
+   "find": "report.lighting.denoise=lightingDenoiseName(options_.lightingDenoise);",
+   "why": "Use the reported denoiser and upscaler for D17. The removed MetalFX roughness pass appears only in historical reports."
   }
  ],
  "tests": [

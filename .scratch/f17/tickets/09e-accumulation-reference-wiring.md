@@ -83,8 +83,8 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "activeBench_->update(dt, *ecs_);",
-   "why": "the scene update that consumes the time step: hook 1 must be before it"
+   "find": "events = activeBench_->update({.update",
+   "why": "BenchStep supplies the current and previous time, dt and update count. A held step may still update the scene."
   },
   {
    "file": "src/app/engine.cpp",
@@ -107,8 +107,8 @@
    "why": "the log line gates CHN-S6 and CHN-S7 expect"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::string readSource(const std::string& relative) {",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::string readSource(const std::string &relative) {",
    "why": "how a doctest reads a source file through PHOSPHOR_SOURCE_DIR"
   },
   {
@@ -117,9 +117,9 @@
    "why": "the only call that begins a context frame: a frame that is not acquired is not presented, so the context frame index (the index of the capture) equals presentedFrames_ at the start of every frame"
   },
   {
-   "file": "src/app/engine.cpp",
-   "find": "if(linearCapture_)linearCapture_->consume(slot);",
-   "why": "the readback of a capture is consumed in onSceneCounters, which drainFrameReadbacks calls for every slot at the end of a benchmark: the capture of the last frame of a run is written before exit"
+   "file": "src/app/capture_set.cpp",
+   "find": "if (linear_) linear_->consume(slot);",
+   "why": "The capture set consumes the slot when the engine drains readbacks."
   }
  ],
  "tests": [
@@ -226,7 +226,7 @@ first frame; `--warmup 0` is required by ticket 03a) is sub-frame `i = P % n` of
 frame. `--frames` is a multiple of n (ticket 03a).
 
 **What keeps one sub-frame from containing another** (each point is an existing mechanism or a hook of this ticket):
-1. Ticket 03a refuses a reference together with `--upscaler temporal` and with `--lighting-denoise metalfx`. The
+1. Ticket 03a refuses a reference together with `--upscaler temporal`. RF 53 removed the MetalFX denoiser. The
    reconstruction is then the spatial one: `PostProcessor::prepareFrame` sets a projection jitter only inside
    `if (temporalReady())`, so the sub-frames have no jitter and the `Temporal reconstruction` pass keeps no colour history.
 2. Hook 3 forces a history reset in every sub-frame: `GPUTemporalParams::historyValid` is 0 for every pass that reads it.
@@ -306,7 +306,7 @@ PostReferenceLensCamera postReferenceLensCamera(const float view[16], const floa
        dt = postReferenceStep(options_.postReference, postReferenceSubFrame(presentedFrames_, options_.postReferenceSamples),
                               options_.postReferenceSamples, dt, options_.postSettings.motionBlur.shutterFraction);
    ```
-   Everything below (the scripted camera, `activeBench_->update(dt, *ecs_)`, `sceneTime_ += dt`) uses this `dt` unchanged.
+   Everything below (the scripted camera, `activeBench_->update(step, *ecs_)`, `sceneTime_ += dt`) uses this `dt` unchanged.
 2. **Lens.** The three anchored definitions lose their `const`, and directly after the third:
    ```
    if (options_.postReference == PostReference::Lens) { // F17 ticket 09e: sub-frame i sees the scene through aperture sample i
@@ -422,7 +422,7 @@ exist (ticket 03a refuses the pair: a fixture is compared with its numpy referen
   8. sites — in `src/app/engine.cpp` (read as at the last anchor): `postReferenceStep(` 1, `postReferenceLensCamera(` 1,
      `postReferenceResetsHistory(options_.postReference)` 1; with `at` = the offset of the first occurrence:
      `at("const bool referenceStart = presentedFrames_ % options_.settledReference == 0;") < at("postReferenceStep(") <
-     at("activeBench_->update(dt, *ecs_);")`; the text between `at("if (!referenceStart)")` and `at("postReferenceStep(")`
+     at("events = activeBench_->update({.update")`; the text between `at("if (!referenceStart)")` and `at("postReferenceStep(")`
      contains `dt = 0;` (the hook follows the whole two-line statement; review finding 09e m1);
      `at("camera_->getPosition() + offset;") < at("postReferenceLensCamera(") < at("GPUTemporalParams temporal{};")`;
      `at("postReferenceResetsHistory(options_.postReference)") < at("(options_.settledReference > 1 && referenceStart) ||")`.

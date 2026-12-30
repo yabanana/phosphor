@@ -77,13 +77,13 @@
   },
   {
    "file": "tools/f13_f14_check.py",
-   "find": "try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)",
-   "why": "corpus lock 1: the F13/F14 checker takes a NON-blocking flock on its --gpu-lock file, whose default is the shared GPU lock file"
+   "find": "with gpu_lock.hold(blocking=False):",
+   "why": "D21 excludes this corpus. Its checker now uses the common non-blocking GPU lock."
   },
   {
    "file": "tools/f16_corpus_freeze.sh",
-   "find": "[[ ${F16_HEAVY_LOCK_WEIGHT:-} == 2 ]] && GPULOCK=(--gpu-lock $P/gpu.lock)",
-   "why": "corpus lock 2: the script passes a private lock file only under the heavy lock of weight 2; otherwise the checker takes the shared file itself"
+   "find": "--run --manifest $P/frozen-manifest.json",
+   "why": "Historical corpus command under D21. The checker now inherits the shared GPU lock."
   },
   {
    "file": "tools/f16_battery.py",
@@ -226,17 +226,10 @@ this ticket is a correctness run: it takes the GPU lock file of `tools/gpu_lock.
 | `tools/f15_check.py` | a non-blocking lock itself; a busy lock is its exit 4 | directly, when no other GPU job is queued |
 | `tools/f16_corpus_freeze.sh` (not run since 2026-12-20, D21) | none itself, but the checker it starts (`tools/f13_f14_check.py`) takes a NON-blocking flock on the shared file (anchors "corpus lock 1" and "corpus lock 2") | directly (anchor "corpus lock 3"), when no other GPU job is queued |
 
-A tool of the last four rows that is wrapped in `tools/gpu_lock.py` waits for, or fails on, the lock file its own wrapper
-holds. For the corpus script this is certain, not a risk: the wrapper holds the flock, the checker's non-blocking attempt
-on the same file fails with `another cooperating Phosphor GPU verification owns the lock`, and the run ends without one
-case (review 01-r1, B1). The header line of the script that says "run it under `python3 tools/gpu_lock.py ...`" (fifth
-anchor) is stale and is not followed; the F16 battery and the F16 baseline ticket started the script directly. Its lock is
-not a waiting one: when the GPU is busy the run ends at once with status 1 and the line `F13/F14 run stopped: another
-cooperating Phosphor GPU verification owns the lock` in `build/f17-baseline/f13-corpus.log` (the checker catches the
-error, prints it and ends with `return 0 if selected_evidence_complete else 1`; no path of it returns 4, so the retry loop
-of the script, which waits only on status 4, does not fire). The orchestrator then renames the
-output folder and its log to `f13-corpus.busy-<k>` (the script refuses an output folder that exists; nothing is deleted)
-and starts the command again when the GPU is free. The only build of this ticket (step 2) goes through
+The current GPU lock propagates to child processes through `PHOSPHOR_GPU_LOCK_HELD`. A child of a weight-2
+holder also recognizes `F16_HEAVY_LOCK_WEIGHT`. Nested calls still check for competing processes. The previous
+private-file workaround in review 01-r1 predates this change. D21 still excludes the F13/F14 corpus.
+The only build of this ticket (step 2) goes through
 `tools/f16_build.sh`, which takes one heavy slot (weight 1) itself.
 
 **Files ticket 90b and ticket 95b read (closure request 5a, 2026-12-18; void since 2026-12-20, D21: command 3.3 is not run, no

@@ -66,13 +66,13 @@
    "why": "it refuses a corpus that names anything but the engine metallib and rewrites the path to @PHOSPHOR_METALLIB@"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "} else if (arg == \"--harvest-pipelines\") {",
+   "file": "src/options/launch_options.cpp",
+   "find": "{\"--harvest-pipelines\", \"FILE\"",
    "why": "the option that records every pipeline descriptor of a run into a file"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "} else if (arg == \"--pipeline-archive\") {",
+   "file": "src/options/launch_options.cpp",
+   "find": "{\"--pipeline-archive\", \"FILE\"",
    "why": "the option that replaces the archive a run looks pipelines up in: the device control of the archive keys"
   },
   {
@@ -87,7 +87,7 @@
   },
   {
    "file": "tools/gpu_lock.py",
-   "find": "def hold(blocking=True, poll=None):",
+   "find": "def hold(blocking=True):",
    "why": "the lock the command add takes around its runs unless the caller already holds it"
   },
   {

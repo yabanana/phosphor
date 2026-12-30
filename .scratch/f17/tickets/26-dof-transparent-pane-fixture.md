@@ -64,8 +64,8 @@
  "anchors": [
   {
    "file": "src/testbench/transparency_validation.cpp",
-   "find": "u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided) {",
-   "why": "the existing unlit blended pane material of F16 (pane-room): base colour with its alpha, unlit true, alpha mode Blend; the two pane materials of this scene are built the same way"
+   "find": "addMaterial(scene, \"tiny-quad\", {.baseColor = paneColour, .alphaMode = Blend, .doubleSided = true, .unlit = true}",
+   "why": "An unlit double-sided pane uses a base colour with alpha and the Blend mode."
   },
   {
    "file": "src/renderer/f16_names.h",

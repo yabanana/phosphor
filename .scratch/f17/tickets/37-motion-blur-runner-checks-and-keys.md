@@ -66,8 +66,8 @@
    "why": "the log line evaluate_reference requires in the log of a reference key: it proves that the capture is the mean of the n sub-frames ending at the stated frame"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged frames end at the capture frame)",
+   "file": "src/options/launch_options.cpp",
+   "find": "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1",
    "why": "the existing rule that makes a reference key one accumulated capture ending at frame (F+1)*n-1"
   },
   {

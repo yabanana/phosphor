@@ -52,7 +52,7 @@
   },
   {
    "file": "src/scene/camera.cpp",
-   "find": "projection_[3][2] =  nearPlane_;        // reversed: near maps to 1",
+   "find": "projection[3][2] =  nearPlane_;",
    "why": "the reverse-Z infinite projection the test builds its matrices with"
   },
   {

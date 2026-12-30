@@ -58,7 +58,7 @@
    "why": "the existing F16 fixture run captures frame 3 of a 4-frame run with --pipeline-sync: the bloom keys use the same frame"
   },
   {
-   "file": "src/core/launch_options.cpp",
+   "file": "src/options/launch_options.cpp",
    "find": "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1",
    "why": "the parser rules of the linear capture the key argv must satisfy (read them before writing the keys)"
   }

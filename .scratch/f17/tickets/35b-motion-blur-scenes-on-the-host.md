@@ -68,8 +68,8 @@
  ],
  "anchors": [
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged frames end at the capture frame)",
+   "file": "src/options/launch_options.cpp",
+   "find": "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1",
    "why": "the existing rule of the accumulated capture: the n averaged frames end at the capture frame, so a group of n sub-frames is captured at its last sub-frame"
   },
   {
@@ -78,8 +78,8 @@
    "why": "the log line gate MBL-S6 expects when the accumulated capture of the last frame of a run is written"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::string readSource(const std::string& relative) {",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::string readSource(const std::string &relative) {",
    "why": "how a doctest reads a source file through PHOSPHOR_SOURCE_DIR"
   }
  ],

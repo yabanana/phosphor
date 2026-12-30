@@ -62,12 +62,12 @@
   },
   {
    "file": "tools/gpu_lock.py",
-   "find": "def hold(blocking=True, poll=None):",
+   "find": "def hold(blocking=True):",
    "why": "the GPU lock the identity command and the baseline dump take themselves, once around their children, and no other lock"
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());",
+   "find": "case CAPTURE_SIGNAL_HDR:                       return visibility_->color();",
    "why": "the linear capture of the default signal is attached to the scene colour BEFORE the next statement adds the post processor to the graph: the .pfm of an exactness case cannot see the post chain"
   },
   {
@@ -76,13 +76,13 @@
    "why": "the line the script prints for a case that ended with status 0: the control reads it for sponza-d2"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "} else if (arg == \"--dump-graph\") {",
+   "file": "src/options/launch_options.cpp",
+   "find": "{\"--dump-graph\", \"FILE\"",
    "why": "the existing option that writes the Graphviz dump gate CHN-2 reads"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "error = \"Guide/motion/exposure corruption requires --debug-visibility\";",
+   "file": "src/options/launch_options.cpp",
+   "find": "return \"Guide/motion/exposure corruption requires --debug-visibility\";",
    "why": "the existing control of CHN-3, --debug-exposure-corrupt, is accepted only with --debug-visibility"
   }
  ],

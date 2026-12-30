@@ -57,17 +57,17 @@
   },
   {
    "file": "src/platform/metal/metal_graph_executor.cpp",
-   "find": "LOG_INFO(\"Render graph compiled: %zu passes (%u culled), %zu encoders, %zu render passes, %zu barrier points, \"",
+   "find": "LOG_INFO(\"Render graph compiled: %zu passes (%zu culled)",
    "why": "the log line every graph compilation prints: the resize key counts these lines"
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "if (presented && options_.resizeEvery > 0 && ++resizeFrames_ % options_.resizeEvery == 0) {",
+   "find": "if (options_.resizeEvery > 0 && presentedFrames_ % options_.resizeEvery == 0) {",
    "why": "--resize-every N resizes the window every N presented frames: with 31 frames (tools/visual_check.sh) and N = 50 it never fires"
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "SDL_SetWindowSize(window_, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);",
+   "find": "SDL_SetWindowSize(host_.window, small ? 1280 : 1600, small ? 720 : 900);",
    "why": "the two window sizes the resize alternates, 1280 x 720 points first: why LONG uses --resolution 1920x1080 (cold read 90b-r2, q5[3])"
   },
   {
@@ -87,8 +87,8 @@
   },
   {
    "file": "tools/gpu_lock.py",
-   "find": "Exception: with F16_HEAVY_LOCK_WEIGHT=2 in the environment",
-   "why": "a child that sees F16_HEAVY_LOCK_WEIGHT=2 takes no flock and still waits for GPU processes outside its own tree: the meaning the leg gives the variable for the children it starts while it holds the lock"
+   "find": "HELD = {\"PHOSPHOR_GPU_LOCK_HELD\": \"1\", \"F16_HEAVY_LOCK_WEIGHT\": \"2\"}",
+   "why": "A child inherits the GPU lock held by its parent. It still checks for competing processes."
   },
   {
    "file": "tools/f15_check.py",
@@ -97,8 +97,8 @@
   },
   {
    "file": "tools/f15_check.py",
-   "find": "parser.add_argument(\"--gpu-lock\", type=pathlib.Path, default=pathlib.Path(\"/tmp/phosphor-gpu-verification.lock\"))",
-   "why": "the F15 runner reads neither F16 lock variable and takes a non-blocking flock on this path: the f15 leg passes a private file"
+   "find": "with gpu_lock.hold(blocking=False):",
+   "why": "F15 uses the common non-blocking GPU lock and inherits a held lock."
   },
   {
    "file": "tools/f16_check.py",
@@ -117,13 +117,13 @@
   },
   {
    "file": "tools/f16_check.py",
-   "find": "return base / (re.sub(r\"[/:=]\", \"_\", name) + suffix)",
-   "why": "a key folder name replaces / : = by _ (and a forced-family folder carries the suffix @apple9 under family-apple9/): a folder name is not a key name"
+   "find": "return base / (sanitize(name) + suffix)",
+   "why": "key_dir adds the family folder, sanitizes the key with f16_evaluation.sanitize, then appends the suffix."
   },
   {
    "file": "tools/f15_check.py",
-   "find": "with pathlib.Path(path).open(\"a+\") as lock:",
-   "why": "the f15 checker opens its --gpu-lock file before it creates any folder: a missing parent raises and the checker exits 5, so the leg creates DIR before it starts the child"
+   "find": "gpu_lock.require_idle()",
+   "why": "The F15 checker still rejects a competing GPU process when the parent holds the lock."
   }
  ],
  "tests": [
@@ -160,12 +160,12 @@
   {
    "id": "test_90b_leg_holds_the_lock_once_and_marks_its_children",
    "level": "L1",
-   "mutant": "start the capture child with the caller's environment unchanged: the recorded environment of the f16 child has no F16_HEAVY_LOCK_WEIGHT=2 (tools/f16_check.py would then flock the file the leg holds) instead of the variable with the value 2"
+   "mutant": "snapshot the environment before entering gpu_lock.hold instead of inside it. In a standalone run the f16 child loses PHOSPHOR_GPU_LOCK_HELD=1 and tries to take the same lock again."
   },
   {
-   "id": "test_90b_f15_leg_passes_a_private_lock_file",
+   "id": "test_90b_f15_leg_inherits_the_gpu_lock",
    "level": "L1",
-   "mutant": "omit the lock option: the recorded f15 argv lacks the pair '--gpu-lock', '<DIR>/f15-check.gpu.lock' instead of holding it once; and, with DIR existing and not empty before the leg, rename DIR away without creating it again: when the fake runner is called the parent folder of '<DIR>/f15-check.gpu.lock' is missing instead of present (the test asserts it at the call); and create DIR only when it renamed one: a second call into <tmp>/aa/f15, whose parent does not exist either, reaches the fake runner without the parent of the lock path"
+   "mutant": "restore the retired --gpu-lock argument, drop the inherited lock or start the child before creating its output parent. Check the recorded argv, environment and parent in both the fresh and stale directory cases."
   },
   {
    "id": "test_90b_f16_leg_passes_one_only_pair_per_key",
@@ -252,7 +252,7 @@ standard error merged into standard output, and returns `(returncode, output)`) 
 with a fake `runner` and a fake `hold`. Every child of every command goes through `runner(argv, env)`: the capture child of
 a leg, the `diff` child, `leaks`, and the `xcrun clang` and `leaks` of `leaks --control`. `env` is the caller's environment
 plus `SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` for every child (owner rule of 2026-12-10, as in the
-runner of ticket 09a); the capture child of each of the four legs also gets `F16_HEAVY_LOCK_WEIGHT=2` ("Lock of a leg").
+runner of ticket 09a); each capture child inherits the held GPU lock ("Lock of a leg").
 Every relative path of this ticket is relative to `REPO`: a relative `--binary`, `--out`, `--baseline` or `--runs` value is
 joined to `REPO` (`REPO / p`; an absolute path stays as given) before any use, and that path is what every child argv and
 every printed line holds (cold read 90b-r2, q5[5]). The relative literals typed in the tables and commands
@@ -368,7 +368,7 @@ mitsuba==3.9.1 --with numpy python -I`). `<F>` = `<baseline>/f17-baseline`.
 | NAME | capture command (expected exit) | compared | how |
 |---|---|---|---|
 | `apple9` | `["zsh","tools/f16_apple9.sh",PATH,DIR/apple9,"--corpus","build/khronos-corpus"]` (0, and `steps.txt` green, below) | `DIR/apple9` against `<F>/apple9` | `diff … --suffix .png` |
-| `f15` | `[<I>,"tools/f15_check.py","--run","--expect","green","--binary",PATH,"--out",DIR/f15-check,"--reference-cache",<F>/f15-check,"--gpu-lock",DIR/f15-check.gpu.lock]` (1, with the line `RED (exit 1)`: the declared state of the baseline, ticket 01) | `DIR/f15-check` against `<F>/f15-check` | `diff … --suffix .pfm` |
+| `f15` | `[<I>,"tools/f15_check.py","--run","--expect","green","--binary",PATH,"--out",DIR/f15-check,"--reference-cache",<F>/f15-check]` (1, with the line `RED (exit 1)`: the declared state of the baseline, ticket 01) | `DIR/f15-check` against `<F>/f15-check` | `diff … --suffix .pfm` |
 | `f16` | `[<I>,"tools/f16_check.py","--run","--expect","green","--wait-lock","--binary",PATH,"--out",DIR/f16-check]` followed by one `"--only",<k>` pair per key (0) | `DIR/f16-check` against `<F>/f16-check` | `diff … --suffix .pfm` |
 | `f16-apple9` | the same with `"--family","apple9"` inserted directly after `"--wait-lock"` (the order of ticket 01 command 4.4) and the folder `f16-check-apple9` (0) | `DIR/f16-check-apple9` against `<F>/f16-check-apple9` | `diff … --suffix .pfm` |
 
@@ -392,19 +392,10 @@ child: `hold(blocking=<--wait-lock given>)` (the rule of ticket 00a for an F17 t
 Under the gate runner of ticket 00b the gate argv holds `--wait-lock`, so the runner waits for the shared file outside the
 time limit and hands the leg a private `F16_GPU_LOCK_FILE`; run by hand (the A/A rerun of ticket 90) the leg takes the
 shared file. Without `--wait-lock` a busy lock is `LEG <name>: GPU busy (<reason>)` and exit 4 (`<reason>` the text of the
-`gpu_lock.GpuBusy` that `hold` raises, `str(exc)`; cold read 90b-r3, q5[14]). The capture child of every
-leg (all four; `f15` reads the variable nowhere, and gets it all the same) gets the caller's environment plus the two SDL
-variables ("Module, entry point, children") and `F16_HEAVY_LOCK_WEIGHT=2`, the variable `tools/heavy_lock.py run --weight 2` exports to a child
-whose ancestor holds the GPU lock file — the same use as the `shared` hold of the F16 battery (`tools/f16_battery.py`,
-"tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no flock"). What each child does with it, read in its source:
-`tools/f16_apple9.sh` starts each process through `tools/gpu_lock.py`, and `tools/f16_check.py` calls `gpu_lock.hold`;
-both then take no flock and still wait for GPU processes outside their own process tree (anchor "Exception: with
-F16_HEAVY_LOCK_WEIGHT=2"); `tools/f15_check.py` reads neither variable, so the leg passes
-it `--gpu-lock DIR/f15-check.gpu.lock` (a private file beside its output folder, which must start empty). No child then
-tries a second flock on a file an ancestor holds. What remains: `tools/f15_check.py` refuses to start a capture while any
-GPU process outside its own pid runs (exit 4 → `capture failed (exit 4)`); a cooperating tool cannot start one while the
-leg holds the lock, a tool that ignores the lock can. Without the variable the per-process `tools/gpu_lock.py` of the
-Apple9 script would wait for ever on the private file its ancestor holds.
+`gpu_lock.GpuBusy` that `hold` raises, `str(exc)`; cold read 90b-r3, q5[14]). All four capture children inherit the GPU lock through the environment
+set by `gpu_lock.hold`. The F15 checker now calls the same lock helper and still checks for other GPU processes
+before capture. Pass no private lock argument and do not synthesize a heavy-lock reservation. Preserve the environment
+of an actual weight-2 parent. A competing GPU process still causes the F15 checker to exit 4.
 
 **Run.** First (after the `TERRAIN_MATERIALS_DIR` check of `f15`) the baseline, before anything is renamed or created: a missing baseline folder (`<F>/<folder>` of the
 table, for example `<F>/apple9`) or a missing file the leg reads there (`manifest.json` of the two F16 legs,
@@ -412,9 +403,7 @@ table, for example `<F>/apple9`) or a missing file the leg reads there (`manifes
 leg"; a busy lock without `--wait-lock` therefore leaves `DIR` untouched, cold read 90b-r2, q5[6]), and inside it the rest
 of this paragraph runs. A `DIR` that exists and is not empty is renamed to `DIR.stale-<k>` (the smallest `k` ≥ 1 not in use, the rule of the runner of ticket 09a, reimplemented
 here because ticket 09a exports no function for it; the line `STALE moved to <path>` is printed; nothing is deleted), so a
-gate row can be run again. Then, whether or not it renamed one, the leg creates `DIR` (`mkdir(parents=True, exist_ok=True)`) before it starts any child: `tools/f15_check.py` opens
-its `--gpu-lock` file `DIR/f15-check.gpu.lock` before it creates any folder (last anchor), and a missing parent ends it
-with exit 5 (review 90b-r3, M1; the other children create their folders themselves).
+gate row can be run again. Then, whether or not it renamed one, the leg creates `DIR` (`mkdir(parents=True, exist_ok=True)`) before it starts any child.
 A capture child that does not end with its expected exit → `LEG <name>: capture failed (exit <n>)` and exit 6, and no
 comparison is started. For `apple9` the exit says nothing (the script exits 0 whatever its runs did): the leg reads
 `DIR/apple9/steps.txt` as ticket 01 step 4 does and prints `LEG apple9: capture failed (steps.txt: <rule>)` and exits 6 at
@@ -580,5 +569,5 @@ existing script directly (ticket 94 writes their argv).
   implies `--post`, which changes captures taken without it.
 - Why there is no f13 leg: decision D21 removed it (the F13/F14 reference clips were deleted; no baseline; CHN-4b gone).
 - Which lock a leg takes: `gpu_lock.hold` once (blocking with `--wait-lock`); its child runs with
-  `F16_HEAVY_LOCK_WEIGHT=2`, and the f15 child gets a private `--gpu-lock` file.
+  the inherited lock, including the F15 checker.
 - Stops: a test green against the stub; a pass name without an effect; a refused key or argv; a changed `diff` interface.

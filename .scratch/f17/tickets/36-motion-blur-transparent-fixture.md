@@ -52,7 +52,7 @@
  "anchors": [
   {
    "file": "src/scene/components.h",
-   "find": "bool  blend       = false;             // glTF alphaMode BLEND: composited by the Transparency pass (F16)",
+   "find": "bool  blend       = false;             // glTF alphaMode BLEND: composited by the Transparency pass",
    "why": "the material flag that makes a surface transparent: F16 composites it and it writes neither depth nor Motion pixels"
   },
   {

@@ -72,7 +72,7 @@
   },
   {
    "file": "src/diagnostics/bench_report.cpp",
-   "find": "\", \\\"display_headroom_last\\\": \" + std::to_string(v.headroom) +",
+   "find": "\\\"display_headroom_last\\\": \" + jsonFloat(v.headroom, 6)",
    "why": "the rendering object of the report: the fields edr and display_headroom_last the EDR evaluators read"
   },
   {

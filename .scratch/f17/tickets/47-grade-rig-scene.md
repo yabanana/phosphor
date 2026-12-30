@@ -61,22 +61,22 @@
   },
   {
    "file": "src/testbench/transparency_validation.cpp",
-   "find": "auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {",
+   "find": "EntityID spawnStatic(ECS& ecs, const GpuScene& scene, MeshHandle mesh, const Trs& pose, u32 material)",
    "why": "the existing way a validation bench creates one static quad entity (transform and mesh instance components)"
   },
   {
    "file": "src/testbench/transparency_validation.cpp",
-   "find": "u32 addRasterChecker(GpuScene& scene, const std::string& name, float radiance) {",
+   "find": "u32 addEmissive(GpuScene& scene, const std::string& name, float radiance)",
    "why": "the existing emissive material of a rig cell (base colour black, emissive = radiance, opaque): the model of the rig material"
   },
   {
-   "file": "src/testbench/transparency_validation.cpp",
-   "find": "void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {",
-   "why": "the existing teardown of a rig: every created entity is destroyed"
+   "file": "src/testbench/testbench.h",
+   "find": "Called once per object, on an empty ECS and",
+   "why": "Each bench starts with an empty ECS and GPU scene. The engine owns teardown. Avoid a second entity list for destruction."
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative);",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative, std::ios::binary);",
    "why": "the existing way a doctest reads a source file to check call sites"
   }
  ],
@@ -272,17 +272,16 @@ class PostGradeRigBench final : public TestBench { ... };
   `2.886751345948128 5.1320023927966725 124.7076581449592`: half-height 2.887 m, half-width 5.132 m, 124.7 pixels per
   metre. The wall (half-height 2 about y = 1, half-width 4) is inside the view and a cell covers more than 124 × 124
   pixels, so each cell holds a block of at least 64 pixels away from its edges.
-- `PostGradeRigBench`: `setup(ecs, scene, textures)` calls `textures.createDefaultTextures()`, uploads one unit quad
-  (positions (±0.5, ±0.5, 0), normal +Z, counter-clockwise indices `{0, 1, 2, 0, 2, 3}`, the `unitQuad` of the third
-  anchor's file, typed again here because that function is not exported) with `scene.uploadMesh`, creates for each of the
+- `PostGradeRigBench`: `setup(ecs, scene, textures)` uses the initialized textures and uploads one unit quad
+  (positions (±0.5, ±0.5, 0), normal +Z, counter-clockwise indices `{0, 1, 2, 0, 2, 3}`, the shared `unitQuad()` declared in
+  `testbench/particle_validation.h`) with `scene.uploadMesh`, creates for each of the
   32 cells one material like the fourth anchor (`MaterialDescription`: `base.baseColor = {0, 0, 0, 1}`,
   `base.metallic = 0`, `base.roughness = 1`, `base.emissive = {emissive.x, emissive.y, emissive.z}`,
   `base.doubleSided = false`, `base.unlit = false`, `base.alphaMode = MaterialAlphaMode::Opaque`; a placeholder
   `GPUMaterial` with `extensionIndex = MATERIAL_EXTENSION_INVALID`, `scene.addMaterial(...)` then
   `scene.setMaterialDescription(index, d)`), named `grade-rig-<column>-<row>`, and one entity like the third anchor
   (transform position = `centre`, identity rotation, scale `(GradeRigPitch, GradeRigPitch, 1)`; mesh instance visible,
-  casting shadows, static). It stores the 32 entity ids. `update(dt, ecs)` does nothing. `teardown(ecs, scene)` destroys
-  the 32 entities (fifth anchor). `getName()` returns `"F17 grade rig"`. `getDefaultCamera()` returns `gradeRigCamera()`.
+  casting shadows, static). Use the default static update and let the engine release the scene (fifth anchor). `getName()` returns `"F17 grade rig"`. `getDefaultCamera()` returns `gradeRigCamera()`.
   No light entity is created: with `--lighting legacy --rt off --gi off` a black base colour reflects nothing and the
   cell shows its emission.
 
@@ -340,7 +339,7 @@ cannot be opened):
   (`src/testbench/post_scene.h`: `PostSceneParams`). Write
   `src/testbench/post_grade_rig.h` with the constants and the declarations of Contracts as stubs: `gradeRigRadiance`
   returns `0.0f`, `gradeRigDirection` returns `glm::vec3(0.0f)`, `gradeRigCell` returns `GradeRigCell{}`,
-  `gradeRigCamera` returns `CameraSetup{}`, and `PostGradeRigBench` with empty `setup`, `update` and `teardown`, `getName`
+  `gradeRigCamera` returns `CameraSetup{}`, and `PostGradeRigBench` with empty `setup`, `getName`
   returning `"F17 grade rig"` and `getDefaultCamera` returning `gradeRigCamera()`. Write `tests/f17/47.cmake` (one line:
   `f17_add_doctest(47 test_post_grade_rig.cpp)`) and `tests/f17/test_post_grade_rig.cpp` with the five cases.
 - **Red:** the writer build succeeds and `{TESTS} -tc="F17 47:*"` reports `test cases: 5 | 0 passed | 5 failed` (case 1:

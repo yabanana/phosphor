@@ -57,8 +57,8 @@
    "why": "the per-unit record of the report: name, GPU time statistics and the DRAM bytes estimate used for rule O1"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "} else if (arg == \"--gpu-timing-serial\") {",
+   "file": "src/options/launch_options.cpp",
+   "find": "{\"--gpu-timing-serial\", \"\"",
    "why": "the option that serialises the timed units; with --no-vsync it is the saturated-clock mode per-pass times are compared in"
   },
   {
@@ -194,7 +194,7 @@ Typed test values: units `Post grade` 0.5 ms, `Post vignette` 0.75 ms, `Display 
 **Unverified until the first device run of ticket 50b** (open item B14; each is a stop there, none can be read in the
 source): that `--offscreen --resolution 3840x2160 --render-scale 0.6666666` runs with the temporal scaler and with the lit
 preset; that every `Post ` unit reports the same `frames` as the other units of the report; which reconstruction row (b)
-really runs. What the source does state: `--render-scale` accepts 0.5 … 1 (`src/core/launch_options.cpp`, the message
+really runs. What the source does state: `--render-scale` accepts 0.5 … 1 (`src/options/launch_options.cpp`, the message
 `--render-scale: expected 0.5..1`), and the parser refuses the temporal scaler with physical lighting (anchors of
 ticket 03c). `{ARGS}` in step 4 proves that the parser accepts every argv.
 

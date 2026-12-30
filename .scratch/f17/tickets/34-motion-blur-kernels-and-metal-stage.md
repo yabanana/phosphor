@@ -94,8 +94,8 @@
    "why": "the existing MSL struct that wraps textures and is passed as the template argument of a shared function"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative);",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative, std::ios::binary);",
    "why": "the existing way a doctest reads a source file to check call sites"
   },
   {

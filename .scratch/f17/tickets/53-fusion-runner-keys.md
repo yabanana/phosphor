@@ -63,8 +63,8 @@
    "why": "the log whose entry the decide command prints for ticket 54b"
   },
   {
-   "file": "src/core/launch_options.cpp",
-   "find": "error=\"Capture/export frame is outside the requested run\";return false;}",
+   "file": "src/options/launch_options.cpp",
+   "find": "return \"Capture/export frame is outside the requested run\";",
    "why": "the capture frame index counts warm-up frames too (it is refused at warmup + frames): the keys capture frame 19 of a run with 16 warm-up frames and 4 measured frames"
   },
   {
@@ -74,7 +74,7 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "out << reportToJson(report);",
+   "find": "writeOutput(options_.reportPath, reportToJson(report));",
    "why": "the report is written once, at the end of the run (Engine::finishBenchmark), so the modification times of the report.json files of one runner invocation order its runs: decide reads the run index from them"
   }
  ],

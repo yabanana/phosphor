@@ -53,6 +53,8 @@
  ],
  "lane": "foundation",
  "owns": [
+  "src/app/capture_set.cpp",
+  "src/app/capture_set.h",
   "src/app/engine.cpp",
   "src/app/engine.h",
   "src/platform/metal/post_processor.cpp",
@@ -107,9 +109,9 @@
    "why": "the construction of the post processor, inside Engine::Engine: the chain is constructed right after it"
   },
   {
-   "file": "src/app/engine.cpp",
-   "find": "post_.reset();",
-   "why": "the teardown order: the chain is released right before the post processor"
+   "file": "src/app/engine.h",
+   "find": "std::unique_ptr<PostProcessor> post_;",
+   "why": "Engine members are destroyed in reverse order. Declare the chain after the processor so the chain is released first."
   },
   {
    "file": "src/app/engine.cpp",
@@ -118,7 +120,7 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "const GraphKey key{width,",
+   "find": "const GraphKey key{",
    "why": "the statement that forms the graph key in Engine::frame: the chain is prepared directly BEFORE it (the draft's anchor prepareF16Transparency(renderWidth, renderHeight); no longer occurs: the call gained a third argument)"
   },
   {
@@ -128,12 +130,12 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "transparency_ ? transparency_->version() : 0};",
+   "find": ".transparencyResources = transparency_ ? transparency_->version() : 0,",
    "why": "the end of the graph key initialiser, where the new entry is appended"
   },
   {
    "file": "src/app/engine.h",
-   "find": "u64 transparencyResources = 0;",
+   "find": "u64 transparencyResources;",
    "why": "the last member of GraphKey, after which the new member is appended"
   },
   {
@@ -143,8 +145,8 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "if(linearCapture_)linearCapture_->addToGraph(frameGraph_,",
-   "why": "the existing capture source selection, which must skip the F17 signals"
+   "find": "captures_->addLinearToGraph(frameGraph_,captureSource(opaque))",
+   "why": "Scene capture attaches here. Defer F17 signals until the chain has produced them."
   },
   {
    "file": "src/app/engine.cpp",
@@ -152,23 +154,23 @@
    "why": "the end of the statement that declares the post passes: the F17 capture source is added right after it"
   },
   {
-   "file": "src/app/engine.cpp",
-   "find": "linearCapture_->prepareFrame(frame.slot,frame.index,renderWidth,renderHeight,metadata);",
-   "why": "the capture extent of the frame, which is the output size for an F17 signal"
+   "file": "src/app/capture_set.cpp",
+   "find": "linear_->prepareFrame(frame.slot, frame.index, frame.width, frame.height, metadata);",
+   "why": "The readback extent comes from FrameObservation. F17 signals will need output dimensions."
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "linearCapture_->reserve(reserveWidth, reserveHeight);",
+   "find": "captures_->reserveLinear(reserveWidth, reserveHeight);",
    "why": "the readback buffers reserved before the main loop (rule O7): the output size for an F17 signal"
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();",
-   "why": "a run that captures a signal with an id of 6 or more waits for every pipeline in each frame, before the chain is prepared: an F17 capture never meets a stage whose pipelines are still compiling"
+   "find": "if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();",
+   "why": "CaptureSet consults CAPTURE_SIGNALS. All eight F17 signals require final pipelines."
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "displayEDR_ = display.edr;",
+   "find": "display_ = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);",
    "why": "where the display headroom of the frame is read from the screen: the forced headroom of --debug-display-headroom is applied on the next line"
   },
   {
@@ -192,8 +194,8 @@
    "why": "the line gate CHN-3 reads, printed every frame under --debug-visibility"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::string readSource(const std::string& relative) {",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::string readSource(const std::string &relative) {",
    "why": "how a doctest reads a source file through PHOSPHOR_SOURCE_DIR"
   }
  ],
@@ -211,7 +213,7 @@
   {
    "id": "F17 07b: the engine constructs, prepares and releases the chain once",
    "level": "L1",
-   "mutant": "call postChain_->prepareFrame after the key is formed: its position is larger than that of 'const GraphKey key{width,' instead of smaller"
+   "mutant": "call postChain_->prepareFrame after the key is formed: its position is larger than that of 'const GraphKey key{' instead of smaller"
   },
   {
    "id": "F17 07b: a stage constructor that throws ends the process with a non-zero status",
@@ -365,7 +367,7 @@ and R6 of `.scratch/f17/conventions.md`: the graph-key member of the chain is ad
 ### B. Engine (`src/app/engine.h`, `src/app/engine.cpp`)
 1. `engine.h`: forward declaration `class PostChain;`; member `std::unique_ptr<PostChain> postChain_; // F17 ticket 07b`
    on the line after the anchor `std::unique_ptr<PostProcessor> post_;`; in `GraphKey`, on the line after the anchor
-   `u64 transparencyResources = 0; …`: `u64 postChainResources = 0; // F17 ticket 07b (D14): PostChain::version(); 0 without
+   `u64 transparencyResources; …`: `u64 postChainResources = 0; // F17 ticket 07b (D14): PostChain::version(); 0 without
    a chain`. It is the last member, directly before `bool operator==(const GraphKey&) const = default;`. No test, tool or
    plan file names a `GraphKey` member (`rg -n "GraphKey" tests tools` finds only one sentence of a battery record), so no pin
    moves.
@@ -388,9 +390,8 @@ and R6 of `.scratch/f17/conventions.md`: the graph-key member of the chain is ad
    No `try` surrounds it: a stage constructor that throws `std::runtime_error` (rule R1: a file that cannot be read or
    parsed) leaves `Engine::Engine`, is caught by the `catch (const std::exception& e)` of `src/main.cpp` (anchors), logged
    as `Fatal: <message>` and the process prints `EXIT 1` and returns 1.
-   Teardown: `postChain_.reset(); // F17 ticket 07b: before post_, pipelines_ and context_` on the line before the anchor
-   `post_.reset();`.
-5. Per frame, directly BEFORE the statement that starts at the anchor `const GraphKey key{width,` (in `Engine::frame`, after
+   Declare `postChain_` immediately after `post_` so that member destruction releases the chain first.
+5. Per frame, directly BEFORE the statement that starts at the anchor `const GraphKey key{` (in `Engine::frame`, after
    the two calls `prepareF16Glass(…)` and `prepareF16Transparency(…)`; `frame`, `width`, `height`, `renderWidth`,
    `renderHeight` and `temporal` are in scope there):
    ```
@@ -408,8 +409,7 @@ and R6 of `.scratch/f17/conventions.md`: the graph-key member of the chain is ad
        const u64 focusStep = options_.postReference == PostReference::None
                                  ? presentedFrames_ : presentedFrames_ / options_.postReferenceSamples;
        pf.facts.focusDistance = f17FocusDistanceAtFrame(options_, focusStep);         // --lens-focus-script (rule R5)
-       pf.reconstruction = (denoised_ || denoisedFixture_) ? PostReconstruction::Denoised
-                           : options_.temporalUpscale ? PostReconstruction::Temporal : PostReconstruction::Native;
+       pf.reconstruction = options_.temporalUpscale ? PostReconstruction::Temporal : PostReconstruction::Native;
        pf.temporalParams = visibility_ ? visibility_->temporalAddress() : 0;          // rule R1 (open item M2)
        postChain_->prepareFrame(pf);
    }
@@ -419,41 +419,18 @@ and R6 of `.scratch/f17/conventions.md`: the graph-key member of the chain is ad
    from the first frame of the run, and the group `presentedFrames_ / n` under `--post-reference` (ordinary frame `F` and
    reference group `F` then have the same focus distance: ticket 09e, section C). `postReferenceSamples` is at least 2
    whenever a reference is selected (ticket 03a).
-6. Graph key: the anchor `transparency_ ? transparency_->version() : 0};` becomes
-   `transparency_ ? transparency_->version() : 0,` followed on the next line by
-   `postChain_ ? postChain_->version() : 0}; // F17 ticket 07b: postChainResources`.
-7. Capture (rule R3: every F17 capture source is an output-sized RGBA16Float texture; no F17 signal is scalar, so the
-   existing expression `captureSignalIsScalarF16(options_.captureLinearSignal)` is NOT edited). The capture pass of an F17
-   signal can only be declared after the post passes, so:
-   - the anchor `if(linearCapture_)linearCapture_->addToGraph(frameGraph_,` gets the extra condition
-     `if(linearCapture_&&!f17::captureSignalIsF17(options_.captureLinearSignal))…`;
-   - on the line after the statement that ends at the anchor `: visibility_->addPresent(frameGraph_, drawableRef_);`:
-     ```
-     if (linearCapture_ && f17::captureSignalIsF17(options_.captureLinearSignal)) { // F17 ticket 07b
-         const rg::TextureRef source = postChain_ ? postChain_->captureSource(options_.captureLinearSignal) : rg::TextureRef{};
-         if (!source.valid() && linearCapture_->active())
-             throw std::runtime_error(std::string("linear capture signal ") + f17CaptureSignalName(options_.captureLinearSignal) +
-                                      " has no producer in this frame (the F17 chain or its stage is absent)");
-         linearCapture_->addToGraph(frameGraph_, source);
-     }
-     ```
-     (`LinearCapture::addToGraph` returns without reading the source while the capture is not active.) The exception leaves
-     `Engine::run` and ends the process with `EXIT 1` as in item 4: a capture is never black because its producer is
-     missing. `PostChain::captureSource` returns an invalid reference for a stage that is absent (ticket 07a); for the
-     signals 25, 26 and 27 it returns the view texture of the pass `Post debug view`, which the owning stage adds because
-     `PostChain::configFromOptions` asks for the view of `f17EffectiveDebugView(options)` (open items M4, E12);
-   - at the anchor `linearCapture_->prepareFrame(frame.slot,frame.index,renderWidth,renderHeight,metadata);` the two size
-     arguments become `f17Capture ? width : renderWidth` and `f17Capture ? height : renderHeight`, with
-     `const bool f17Capture = f17::captureSignalIsF17(options_.captureLinearSignal);` on the line before;
-   - at the anchor `linearCapture_->reserve(reserveWidth, reserveHeight);` (the reservation before the main loop, rule O7):
-     the statement that holds it becomes
-     ```
-     if (f17::captureSignalIsF17(options_.captureLinearSignal)) linearCapture_->reserve(context_->width(), context_->height()); // F17 ticket 07b: output size
-     else if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) linearCapture_->reserve(reserveWidth, reserveHeight);
-     ```
-   A run that captures an F17 signal waits for every pipeline in each frame before the chain is prepared (the anchor
-   `if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();` is above item 5 in `Engine::frame`), so
-   a requested stage is present in the frame of the capture.
+6. Append `.postChainResources = postChain_ ? postChain_->version() : 0,` after `.transparencyResources` in the
+   designated initializer. Declare the member in that same order in `GraphKey`.
+7. For F17 captures (R3) the eight signals in `CAPTURE_SIGNALS` are RGBA16Float and require final pipelines.
+   Keep the existing `captures_->linearNeedsFinalPipelines()` wait. The graph must attach the readback after the
+   selected producer. Preserve the existing capture order for every other signal.
+   - At the early `captures_->addLinearToGraph` call, exclude `f17::captureSignalIsF17(options_.captureLinearSignal)`.
+   - After the post passes, if `captures_->writesLinear()` and the selected signal is F17, take the source from
+     `postChain_->captureSource(options_.captureLinearSignal)` or an invalid reference when the chain is absent.
+     If the source is invalid and `captures_->linearActive()`, throw an error naming the missing signal. Never
+     substitute a black image. Pass the source to `captures_->addLinearToGraph`. Signals 25–27 use Post debug view.
+   - Reserve output dimensions with `captures_->reserveLinear` for F17 signals. Pass those dimensions to the linear
+     readback in `CaptureSet::prepareFrame`. Preserve the input extent for the other consumers of `FrameObservation`.
 8. Report, on the line after the anchor `fillF16ReportState(options_, facts, report);`:
    ```
    if (post_) { // F17 tickets 03b / 07b: the post object exists for every --post run
@@ -478,9 +455,9 @@ and R6 of `.scratch/f17/conventions.md`: the graph-key member of the chain is ad
 9. This ticket prints nothing on standard output: `tools/visual_check.sh` counts every line outside its allowed prefixes as a
    failure. It adds no log line either, so it owns no file under `tools/f17_log_allowlist/`.
 10. Forced display headroom (ticket 03a, row 35; request of the grading lane, open item G13), on the line after the anchor
-    `displayEDR_ = display.edr;`, inside the same block:
-    `if (displayEDR_ && options_.debugDisplayHeadroom >= 1.0f) displayHeadroom_ = options_.debugDisplayHeadroom; // F17 ticket 07b: test seam of GRD-4 / GRD-5`.
-    Only the number changes: `displayEDR_` stays what `configureDisplayOutput` found, so a layer that is not EDR is never
+    `display_ = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);`, inside the same block:
+    `if (display_.edr && options_.debugDisplayHeadroom >= 1.0f) display_.headroom = options_.debugDisplayHeadroom; // F17 ticket 07b: test seam of GRD-4 / GRD-5`.
+    Only the number changes: `display_.edr` stays what `configureDisplayOutput` found, so a layer that is not EDR is never
     reported as EDR. The report's `rendering.display_headroom_last` then shows the forced value.
 11. Not here: the line `benchParams.postScene = options_.postScene;` and the scene's run parameters are added to this file
     by ticket 08c (`--post-scene`), the three sub-frame hooks by ticket 09e; both list `src/app/engine.cpp` in `owns` and
@@ -495,19 +472,19 @@ fails when there is none).
    `at("encodeUpscale(ctx); });") < at("chain_->addToGraph(") < at("\"Display tone map\", PassType::Raster,")`;
    `count("b.read(displayInput_, Usage::ShaderRead, StageFragment);") == 1`; `count("ctx.texture(displayInput_)") == 1`;
    `count("ctx.texture(output_))->gpuResourceID(), 0)") == 0`; `count("ctx.texture(displayExposure_)") == 1`.
-2. key — in `engine.h`: `at("u64 transparencyResources = 0;") < at("u64 postChainResources = 0;") <
+2. key — in `engine.h`: `at("u64 transparencyResources;") < at("u64 postChainResources = 0;") <
    at("bool operator==(const GraphKey&) const = default;")` and the text between the last two offsets holds exactly one
    `" = 0;"` (its own). In `engine.cpp`: `count("postChain_ ? postChain_->version() : 0};") == 1` and
    `count("transparency_ ? transparency_->version() : 0};") == 0`.
 3. engine — in `engine.cpp`: `count("post_->setChain(postChain_.get());") == 1`;
    `count("postChain_->prepareFrame(") == 1` with `at("GPUTemporalParams temporal{};") < at("postChain_->prepareFrame(") <
-   at("const GraphKey key{width,")`; `count("pf.facts.jitterX = temporal.jitter[0];") == 1`;
+   at("const GraphKey key{")`; `count("pf.facts.jitterX = temporal.jitter[0];") == 1`;
    `count("pf.temporalParams = ") == 1`; `count("postChain_.reset();") == 1` with
    `at("postChain_.reset();") < at("post_.reset();")`; `count("glm::radians(options_.fovYDegrees)") == 1`;
    `count("std::make_unique<Camera>(glm::radians(60.0f)") == 0`; `count("fillF17ReportState(") == 1`;
    `count("f17::captureSignalIsF17(options_.captureLinearSignal)") == 4`;
-   `count("displayHeadroom_ = options_.debugDisplayHeadroom;") == 1` with
-   `at("displayEDR_ = display.edr;") < at("displayHeadroom_ = options_.debugDisplayHeadroom;")`.
+   `count("display_.headroom = options_.debugDisplayHeadroom;") == 1` with
+   `at("display_ = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);") < at("display_.headroom = options_.debugDisplayHeadroom;")`.
 4. exit status — in `engine.cpp`: `count("std::make_unique<PostChain>(") == 1` with
    `at("Engine::Engine(int argc, char* argv[])") < at("std::make_unique<PostChain>(") < at("Engine::~Engine() {")` (the chain
    is constructed in the constructor of the engine); in `src/main.cpp`: `count("} catch (const std::exception& e) {") == 1`,
@@ -548,7 +525,7 @@ copies them (its step 2 stops when they differ):
 - **Red:** `{TESTS} -tc="F17 07b:*"` builds and reports `test cases: 4 | 0 passed | 4 failed` (red by value: the first
   failing check of each case names a string of this ticket that the file does not hold yet).
 - **Green:** the red run above, recorded before any source edit.
-- **Stop if:** a case fails on one of the **existing** strings (`encodeUpscale(ctx); });`, `const GraphKey key{width,`,
+- **Stop if:** a case fails on one of the **existing** strings (`encodeUpscale(ctx); });`, `const GraphKey key{`,
   `GPUTemporalParams temporal{};`, `post_.reset();`, `Engine::~Engine() {`, the three strings of `src/main.cpp`): the base is
   not the one this ticket anchors to.
 
@@ -562,7 +539,7 @@ copies them (its step 2 stops when they differ):
 - **Do:** Apply items 1 to 6 and item 10 of section B.
 - **Green:** `{TESTS} -tc="F17 07b:*"` reports 3 passed and 1 failed (the engine case still misses `fillF17ReportState(` and
   the four uses of `captureSignalIsF17`); `{SYNTAX}` exits 0; the writer build links.
-- **Stop if:** `temporal`, `frame`, `width` or `renderWidth` is not in scope directly before `const GraphKey key{width,`
+- **Stop if:** `temporal`, `frame`, `width` or `renderWidth` is not in scope directly before `const GraphKey key{`
   (print the enclosing function); or `visibility_->temporalAddress()` is not declared in
   `src/platform/metal/visibility_renderer.h` (print the accessors of the temporal block found there); or the compiler
   reports an incomplete type for `std::unique_ptr<PostChain>` in `engine.h` (then include
@@ -620,7 +597,7 @@ command (ticket 09f).
 - First red test: `F17 07b: the chain hook sits between the reconstruction and the display pass` (by value: the count of
   `chain_->addToGraph(` is 0).
 - Where is the hook: in `PostProcessor::addToGraph`, the statement after the reconstruction, before `Display tone map`.
-- Where is the chain prepared: directly before `const GraphKey key{width,` in `Engine::frame`.
+- Where is the chain prepared: directly before `const GraphKey key{` in `Engine::frame`.
 - Where is the key member: last in `GraphKey`, after `transparencyResources`; last in the initialiser of `Engine::frame`.
 - Who applies `--fov-y`: this ticket, at the camera construction.
 - Why the unit exposure: the chain input is already multiplied by the exposure (D18).

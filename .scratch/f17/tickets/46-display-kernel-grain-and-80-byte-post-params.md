@@ -120,8 +120,8 @@
    "why": "the last assignment of the post options: the three grain assignments follow it"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative);",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative, std::ios::binary);",
    "why": "the existing way a doctest reads a source file to check call sites"
   },
   {

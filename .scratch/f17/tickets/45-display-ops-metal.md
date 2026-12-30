@@ -135,8 +135,8 @@
    "why": "every macOS build compiles every shader of this glob: the writer's build compiles shaders/post_display_ops.metal (rule R9)"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative);",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + \"/\" + relative, std::ios::binary);",
    "why": "the existing way a doctest reads a source file to check call sites"
   },
   {

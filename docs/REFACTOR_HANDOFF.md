@@ -4,6 +4,12 @@ Resume from the merged `main` tree in a clean checkout. Record its full SHA befo
 opening a ticket. This is a restart point. General acceptance remains open and F17
 is suspended.
 
+## Integration update of 2026-12-30
+
+The [F17 integration notes](../.scratch/f17/map.md) cover the material from `81d38a9c` and `06591082` on top of
+the scene verification and mesh/probe changes through `a053e855`. The original pause still applies to new development.
+Device acceptance of M01/M02 and F17 remains open.
+
 ## What is already in the tree
 
 - PRs [#140](https://github.com/yabanana/phosphor/pull/140) and

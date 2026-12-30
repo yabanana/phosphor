@@ -47,9 +47,9 @@
    "why": "the numpy PFM writer (takes an array of shape height x width x 3 with the top row first, writes float32 little endian, rows bottom to top) that the chain subcommand writes OUT.pfm with; never re-implemented"
   },
   {
-   "file": "tests/f16/23.cmake",
-   "find": "add_test(NAME f16_pyramid_check_python",
-   "why": "the existing registration of a numpy Python test in ctest: the interpreter line and the guard that the helper of ticket 02 repeats"
+   "file": "tests/f16/python.cmake",
+   "find": "particles_reference pyramid_check raster_reference",
+   "why": "The F16 numpy test list is passed to add_f16_python_tests with REFERENCE_PYTHON."
   }
  ],
  "tests": [

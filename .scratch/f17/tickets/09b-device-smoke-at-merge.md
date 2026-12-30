@@ -67,7 +67,7 @@
   },
   {
    "file": "tools/gpu_lock.py",
-   "find": "def hold(blocking=True, poll=None):",
+   "find": "def hold(blocking=True):",
    "why": "the GPU lock the smoke takes, and the only lock it takes"
   },
   {

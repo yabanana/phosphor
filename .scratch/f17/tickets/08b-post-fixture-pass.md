@@ -81,8 +81,8 @@
    "why": "the format of the scene texture Motion pixels (RG16Float), which the fixture motion matches"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::string readSource(const std::string& relative) {",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::string readSource(const std::string &relative) {",
    "why": "how a doctest reads a source file through PHOSPHOR_SOURCE_DIR"
   }
  ],

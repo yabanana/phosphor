@@ -1,5 +1,26 @@
 # F17 — code map of the frame from "lighting done" to the drawable
 
+## Integration on 2026-12-30
+
+The map below describes the original F16 tree. Use the ticket anchors on the integrated tree before preparing a new
+brief. Recheck old snippets, reviews and device evidence against the current caller. No gate or acceptance state was
+promoted during integration.
+
+- The CLI lives in `src/options`. `launchOptionsHelp()` renders the option table. F17 validates requests and resolves
+  capture names. The engine hook is still tracked by 07b. `CaptureSet` owns the readback and `Engine::captureSource`
+  selects the scene signal. The optional report object belongs to schema 14.
+- D17 row (b) uses the production custom Float32 denoiser with native reconstruction after RF 53. Keep the historical
+  MetalFX reports with their revisions. `f17_03c_parse_presets` checks all three rows against the actual parser.
+- Benches consume `BenchStep` and return `BenchEvents`. The engine compares consecutive `CameraShot::index` values
+  and owns scene teardown. Use `scene_builder.h` for matrix transforms and spawning.
+- Ticket 20 now includes its CPU model and four rehearsals. The old radius run failed as recorded in the
+  [wave log](wave1/execution-log.md). Applying the filter moment derived in ticket 20 changes only the DOF-1
+  radius row. The independent device comparison remains open.
+- Correctness runners use `gpu_lock.hold`. Children inherit a held lock. The F15 checker no longer takes a
+  private lock option. Review updated ticket 90b before dispatching it.
+
+## Historical map
+
 Tree: `phase/f16` at 92fe164f (2026-12-02), before the F16 merge. Produced by a read-only sweep; the items marked ✔ were re-read
 by the planner in the source, the others are still to verify line by line (ticket P01). Line numbers are informative only: a
 ticket cites a location as an **anchor** (a literal string that occurs once in the file), listed at the end.

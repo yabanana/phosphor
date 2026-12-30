@@ -60,17 +60,17 @@
   },
   {
    "file": "src/testbench/testbench.h",
-   "find": "virtual void update(float dt, ECS& ecs) = 0;",
-   "why": "the interface a scene implements: the host hands the engine a TestBench and nothing else"
+   "find": "virtual BenchEvents update(const BenchStep&",
+   "why": "A bench consumes BenchStep and returns BenchEvents. The engine provides time and update count."
   },
   {
    "file": "src/testbench/testbench.cpp",
-   "find": "#include \"testbench/transparency_validation.h\"",
+   "find": "#include \"testbench/scenario_catalogue.h\"",
    "why": "the includes of the bench factory: the host header is included after this line"
   },
   {
    "file": "src/testbench/testbench.cpp",
-   "find": "if(TerrainFixture::validScenario(params.materialScenario))",
+   "find": "if(!params.materialScenario.empty())return createMaterialScenario(params);",
    "why": "the first line under case TestBenchType::PBRGrid, where the F16 validation benches are selected by name: the scene hook goes directly before it"
   },
   {
@@ -85,8 +85,8 @@
   },
   {
    "file": "src/app/engine.cpp",
-   "find": "activeBench_->update(dt, *ecs_);",
-   "why": "the engine calls update on every frame, with dt == 0 on a held frame too: the host adds nothing to that call"
+   "find": "events = activeBench_->update({.update",
+   "why": "BenchStep supplies the current and previous time, dt and update count. A held step may still update the scene."
   },
   {
    "file": "src/main.cpp",
@@ -94,8 +94,8 @@
    "why": "an exception of the bench factory ends the process with this line and EXIT 1: how a stub scene is refused at run time"
   },
   {
-   "file": "tests/test_decal_sites.cpp",
-   "find": "std::string readSource(const std::string& relative) {",
+   "file": "tests/f17/test_post_chain_sites.cpp",
+   "find": "std::string readSource(const std::string &relative) {",
    "why": "how a doctest reads a source file through PHOSPHOR_SOURCE_DIR"
   }
  ],
@@ -217,8 +217,9 @@ case 5 counts it).
 **The contract of a scene (text agreed with the motion-blur and grading lanes; tickets 26, 28, 35b, 36 and 47 rely on
 it).** Each scene has a stub header `src/testbench/post_scenes/<name>.h` with one declaration the fixture ticket keeps while
 it replaces the body. Through it a scene supplies an object derived from `TestBench` (second anchor): `setup` with
-`ECS &`, `GpuScene &`, `TextureManager &`, `update`, `teardown`, `getName`, `getDefaultCamera`, and when it needs one the
-scripted camera `scriptedCamera(double t, glm::vec3 &position, glm::vec3 &target, bool &cut)`. The host returns that object
+`ECS &`, `GpuScene &`, `TextureManager &`, `getName` and `getDefaultCamera`. Dynamic benches override
+`BenchEvents update(const BenchStep&, ECS&)`. For a scripted camera return `std::optional<CameraShot>` from
+`scriptedCamera(double t, u32 update) const` and change the shot index once per cut. The host returns that object
 to the engine unchanged and wraps nothing around it, so:
 1. the engine calls its `update` once per frame, also when `dt == 0` (seventh anchor: the call is unconditional; the held
    frames of `--settled-reference` and the later sub-frames of a lens reference have `dt == 0`);

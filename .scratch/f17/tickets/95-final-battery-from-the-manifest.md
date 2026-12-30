@@ -80,7 +80,7 @@
  "anchors": [
   {
    "file": "tools/heavy_lock.py",
-   "find": "heavy_lock.py run --weight {1,2} --holder NAME [--try] [--timeout S] [--dir D] [--gpu-lock F] -- CMD...",
+   "find": "heavy_lock.py run --weight {1,2} --holder NAME [--try] [--timeout S] [--dir D] -- CMD...",
    "why": "every row is wrapped in this lock by the gate runner; a command that holds it and starts another row would wait on itself, which is why gate CHN-9 starts no row"
   }
  ],

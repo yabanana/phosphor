@@ -61,11 +61,11 @@
  "anchors": [
   {
    "file": "src/testbench/transparency_validation.cpp",
-   "find": "u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided) {",
-   "why": "the existing form of an unlit material built from a description (base colour, unlit true, alpha mode); the scene header builds its eight materials the same way, with the alpha mode Opaque"
+   "find": "addMaterial(scene, \"tiny-quad\", {.baseColor = paneColour, .alphaMode = Blend, .doubleSided = true, .unlit = true}",
+   "why": "An unlit double-sided pane uses a base colour with alpha and the Blend mode."
   },
   {
-   "file": "src/testbench/transparency_validation.cpp",
+   "file": "src/testbench/particle_validation.cpp",
    "find": "MeshData unitQuad() {",
    "why": "the unit quad of the F16 bench: 1 m x 1 m in the plane z = 0, centred, facing +z, counter-clockwise; a scene quad is that mesh scaled, rolled and translated"
   },
@@ -81,8 +81,8 @@
   },
   {
    "file": "src/testbench/transparency_validation.cpp",
-   "find": "mesh_ = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);",
-   "why": "how the F16 bench uploads its quad and, in the lambda on the next lines, creates one entity per instance (TransformComponent, MeshInstanceComponent with the visible, shadow and static roles); DofQuadBench::setup does the same"
+   "find": "mesh_ = scene.uploadMesh(unitQuad());",
+   "why": "The bench uploads a single MeshData. In setupPlanes, placeQuad calls spawnStatic with the mesh and material."
   },
   {
    "file": "src/renderer/material_description.cpp",
@@ -303,8 +303,6 @@ class DofQuadBench final : public TestBench {
 public:
     DofQuadBench(const char *name, std::vector<DofSceneQuad> quads);   // stores both; no GPU or ECS work
     void setup(ECS &ecs, GpuScene &scene, TextureManager &textures) override;
-    void update(float dt, ECS &ecs) override;                          // nothing: the scene is static
-    void teardown(ECS &ecs, GpuScene &scene) override;                 // destroys the entities setup created
     [[nodiscard]] const char *getName() const override;                // the constructor's name
     [[nodiscard]] CameraSetup getDefaultCamera() const override;       // position (0, 0, 0), target (0, 0, -1),
                                                                        // distance 1, orbit false
@@ -312,11 +310,8 @@ public:
 };
 ```
 `setup`, following the lines after the fifth anchor (the F16 bench does exactly this):
-1. `textures.createDefaultTextures();`
-2. the unit quad of the second anchor, typed here because that function is in an anonymous namespace: positions
-   `(−0.5, −0.5, 0)`, `(0.5, −0.5, 0)`, `(0.5, 0.5, 0)`, `(−0.5, 0.5, 0)`; four normals `(0, 0, 1)`; four tangents
-   `(1, 0, 0, 1)`; uvs `(0, 1)`, `(1, 1)`, `(1, 0)`, `(0, 0)`; indices `0, 1, 2, 0, 2, 3`; one
-   `scene.uploadMesh(positions, normals, tangents, uvs, indices)`;
+1. Use the existing default textures supplied by the texture manager.
+2. Upload the shared `unitQuad()` from `testbench/particle_validation.h` via `scene.uploadMesh(unitQuad())`.
 3. materials: one per distinct `(r, g, b, alpha, blended)` of the list, in order of first appearance (a linear search in
    a small vector), each built as the first anchor builds one: `MaterialDescription d;`
    `d.base.baseColor = {r, g, b, alpha};` `d.base.metallic = 0.0f;` `d.base.roughness = 1.0f;` `d.base.unlit = true;`
@@ -325,11 +320,10 @@ public:
    (`GPUMaterial placeholder{}; placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;`),
    `scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{})` with the name
    `"f17-dof-" + std::to_string(k)` and `scene.setMaterialDescription(index, d)`. This scene has eight;
-4. per quad one entity: `TransformComponent` with `position = (x, y, z)`,
-   `rotation = glm::angleAxis(roll, glm::vec3(0, 0, 1))`, `scale = (width, height, 1)`, `updateMatrix()`;
-   `MeshInstanceComponent` with the mesh handle, the material index, `setVisible(true)`, `setCastsShadows(true)` (the
-   F16 bench notes that the snapshot reader requires the two roles to be equal) and `setStatic(true)`; the entity is
-   remembered for `teardown`.
+4. For each quad, call `spawn` with the mesh and `LibraryMaterial`. Set `local` to the matrix of `Trs` with
+   position `(x, y, z)`, rotation `glm::angleAxis(roll, glm::vec3(0, 0, 1))` and scale `(width, height, 1)`.
+   Set `isStatic` and keep shadow casting enabled. The engine owns the scene lifetime.
+
 Why no light and no background matter: every quad is unlit, and the third and sixth anchors show what that means — the
 base colour becomes the emission, the base colour becomes 0 and the specular factor 0, so no light, ambient or
 environment term of the run reaches a quad; and the wall (6 m × 4 m at 6 m) covers every pixel of a 16 : 9 view of 20°
@@ -365,7 +359,7 @@ A smoke judges the exit marker and the log, never an image (ticket 09b). What ea
 ## Steps
 ### Step 1 — Tests and stubs (red)
 - **Do:** Read `src/testbench/post_scenes/dof-occluders.h` (the stub) and `src/testbench/post_scene.h`. Write
-  `src/testbench/post_dof_bench.h` as a stub (the class of section B1 with `setup` and `teardown` empty, `quadCount`
+  `src/testbench/post_dof_bench.h` as a stub (the class of section B1 with an empty setup, `quadCount`
   returning 0 and `getDefaultCamera` returning `CameraSetup{}`). Write
   `src/testbench/post_dof_scenes.h` with the enum, the struct, every constant of section A (complete: data has no stub),
   and the three functions as stubs: `dofQuadCorners` writes zeros, `dofAppendChecker` appends nothing,
