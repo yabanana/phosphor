@@ -14,7 +14,6 @@
 #include "renderer/scene_store.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/cull_math.h"
-#include "renderer/transform_reference.h"
 #include "rendergraph/pass_context.h"
 #include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
@@ -85,7 +84,7 @@ struct ReflectionPasses::Impl {
     std::array<MTL::Texture*,6> faceViews{};std::array<MTL::Texture*,ProbeMips> mipViews{};
     MTL::Buffer *probeMetadata=nullptr,*probeFault=nullptr,*staticSlots=nullptr,*dummyBuffer=nullptr;
     MTL::PixelFormat probeFormat=MTL::PixelFormatRGBA16Float;rg::Format graphProbeFormat=rg::Format::RGBA16Float;
-    struct Draw {GPUMeshInfo mesh;u32 staticIndex;CullClass cull;};std::vector<Draw> draws;std::vector<u32> staticIDs;std::vector<GPUMeshInfo> geometry;std::vector<MeshLocalBounds> geometryBounds;std::vector<float> probeWorlds;
+    struct Draw {GPUMeshInfo mesh;u32 staticIndex;CullClass cull;};std::vector<Draw> draws;std::vector<u32> staticIDs;std::vector<GPUMeshInfo> geometry;std::vector<MeshLocalBounds> geometryBounds;
     struct Slot {
         MTL::Buffer *samples=nullptr,*metadata=nullptr,*errors=nullptr,*testSurfaces=nullptr;bool customUsed=false;u32 expected=0;
         std::array<MTL4::ArgumentTable*,8> sampleTables{};std::array<MTL4::ArgumentTable*,6> captureTables{};
@@ -161,8 +160,7 @@ struct ReflectionPasses::Impl {
     bool capturingRT() const { return capturePipeline != pipe::INVALID_PIPELINE && capturePipeline == capturePipelines.ray; }
 
     bool updateProbePlacement(const SceneStore& store){
-        if(!store.motionSlots().empty()&&!frame.motionSinCosValid)throw std::logic_error("Probe bounds require the capture frame motion phases");
-        referenceWorlds(store,frame.motionSinCos.data(),probeWorlds);
+        const auto probeWorlds = scene.worldMatrices();
         std::optional<ReflectionProbeBounds> bounds;
         if(options.reflectionCaptureProbe&&!capturingRT()){
             if(!staticIDs.empty())bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds,staticIDs);

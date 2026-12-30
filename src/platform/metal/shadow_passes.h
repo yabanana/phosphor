@@ -21,8 +21,6 @@ public:
         float unjitteredVP[16]{};
         std::array<float,2> jitterPixels{}; // the raster jitter of constants.viewProjection
         float nearPlane=0.1f;
-        std::array<float,SCENE_MOTION_CLASSES*2> motionSinCos{};
-        bool motionSinCosValid=false;
     };
     struct ReadResources {
         std::array<rg::TextureRef,4> maps{};

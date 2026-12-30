@@ -7,6 +7,8 @@
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
 #include "renderer/surface_epochs.h"
+#include "renderer/transform_math.h"
+#include "renderer/transform_reference.h"
 #include "renderer/scene_upload_route.h"
 #include "core/log_pacing.h"
 #include "scene/components.h"
@@ -3029,4 +3031,48 @@ TEST_CASE("frame preparation: GI receives the lighting epoch, independent of geo
     CHECK(next() == 3);
     sun.intensity = 0;
     CHECK(next() == 4);
+}
+
+TEST_CASE("lighting worlds: one slot table agrees bitwise with the independent breadth-first reference") {
+    World w;
+    std::vector<float> worlds, reference;
+    const auto compare = [&](double t) {
+        w.frame();
+        std::array<float, SCENE_MOTION_CLASSES * 2> phases;
+        motionSinCosTable(t, phases.data());
+        referenceWorlds(w.store, phases.data(), reference);
+        worlds.reserve(reference.size());
+        const auto before = g_allocs.load();
+        g_countAllocs.store(true);
+        w.store.evaluateWorlds(phases, worlds);
+        g_countAllocs.store(false);
+        CHECK(g_allocs.load() == before);
+        REQUIRE(worlds.size() == reference.size());
+        if (!worlds.empty()) CHECK(std::memcmp(worlds.data(), reference.data(), worlds.size() * sizeof(float)) == 0);
+    };
+    compare(0);
+    const auto root = w.add(2);
+    const auto moving = w.add(1);
+    auto leaf = root;
+    for (u32 depth = 1; depth < SCENE_MAX_LEVELS; ++depth)
+        leaf = w.child(leaf, depth % 3, {1, float(depth), 3});
+    const auto sibling = w.child(root, 0, {3, 0, -2});
+    const auto removed = w.child(moving, 2, {0, 4, 1});
+    compare(0);
+    REQUIRE(w.store.maxDepth() == SCENE_MAX_LEVELS - 1);
+    w.addMotion(root, 0.25f, SCENE_MOTION_CLASSES - 1);
+    w.addMotion(moving, 1.0f, 0);
+    compare(0.125);
+    compare(8.5);
+    w.ecs.destroyEntity(removed);
+    w.move(sibling, {-4, 0, 1});
+    w.ecs.removeComponent<HierarchyComponent>(leaf);
+    compare(9.25);
+    for (int i = 0; i < 75; ++i) w.child(moving, 0, {float(i), 4, 2});
+    compare(9.5);
+    w.store.requestFullUpload();
+    compare(10);
+    w.ecs.clear();
+    w.store.clear();
+    compare(0);
 }

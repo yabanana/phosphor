@@ -352,23 +352,28 @@ bool rtWriteProxyManifest(const std::string& path, const RtProxyManifest& m, std
     } catch (const std::exception& e) { error = e.what(); return false; }
 }
 
+static bool requiresFullMesh(const GPUInstance& instance, std::span<const GPUMaterial> materials) {
+    if (instance.materialIndex >= materials.size()) return true;
+    const auto& material = materials[instance.materialIndex];
+    // An emissive texture (including glTF's fallback white) with all factors zero emits nothing.
+    return material.alphaCutoff > 0 || (material.flags & MATERIAL_FLAG_BLEND) ||
+           std::ranges::any_of(material.emissive, [](float factor) { return factor != 0.0f; });
+}
+
+bool RtProxyGeometry::needsPromotion(std::span<const GPUInstance> instances,
+                                     std::span<const GPUMaterial> materials) const {
+    return manifestApplied && std::ranges::any_of(instances, [&](const GPUInstance& instance) {
+        const u32 mesh = instance.meshIndex;
+        return mesh < selections.size() && selections[mesh].level != RtProxyLevel::Full && requiresFullMesh(instance, materials);
+    });
+}
+
 std::vector<u32> rtProxyProtectedMeshes(u32 meshCount, std::span<const GPUInstance> instances,
-                                      std::span<const GPUMaterial> materials) {
+                                       std::span<const GPUMaterial> materials) {
     std::vector<u32> protectedMeshes;
-    for (const auto& instance : instances) {
-        if (instance.meshIndex >= meshCount) continue;
-        bool protect = instance.materialIndex >= materials.size();
-        if (!protect) {
-            const auto& material = materials[instance.materialIndex];
-            // Emission is factor * texture. GltfLoader binds the default white
-            // texture when emissiveTexture is absent; that valid index alone
-            // must not protect every non-emissive mesh in the scene.
-            // F16 ticket 18a: a blended material too (its coverage reads the full mesh's uvs).
-            protect = material.alphaCutoff > 0 || (material.flags & MATERIAL_FLAG_BLEND) != 0u || std::any_of(material.emissive, material.emissive + 3,
-                [](float factor) { return !std::isfinite(factor) || factor != 0.0f; });
-        }
-        if (protect) protectedMeshes.push_back(instance.meshIndex);
-    }
+    for (const auto& instance : instances)
+        if (instance.meshIndex < meshCount && requiresFullMesh(instance, materials))
+            protectedMeshes.push_back(instance.meshIndex);
     std::sort(protectedMeshes.begin(), protectedMeshes.end());
     protectedMeshes.erase(std::unique(protectedMeshes.begin(), protectedMeshes.end()), protectedMeshes.end());
     return protectedMeshes;

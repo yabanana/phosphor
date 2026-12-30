@@ -12,7 +12,6 @@
 #include "renderer/lobe_guide_reference.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/emissive_domain.h"
-#include "renderer/transform_reference.h"
 #include "renderer/transparent_list.h"
 #include "renderer/stochastic_sampling.h"
 #include "renderer/scene_store.h"
@@ -41,7 +40,7 @@ struct DirectLightingPasses::Impl {
     const bool traceMotion=[](){const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_MOTION_READBACK");return value&&std::strcmp(value,"1")==0;}();
     std::array<rg::BufferRef,3> motionTraceRefs{};
     LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);LocalLightScene lightScene;HistoryRegistry history;ShadowPasses::Frame frame;
-    di::EmissiveDomainTracker emissiveDomain;std::vector<float> emissiveWorlds;
+    di::EmissiveDomainTracker emissiveDomain;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
@@ -276,9 +275,7 @@ struct DirectLightingPasses::Impl {
         if(n){std::memcpy(slot.source->contents(),lightScene.lights.data(),n*sizeof(GPUSampledLight));std::memcpy(slot.emitters->contents(),lightScene.emitters.data(),n*sizeof(GPUEmissiveSurface));std::memcpy(slot.alias->contents(),lightScene.alias.data(),n*sizeof(GPUAliasEntry));}
         const bool hasEmissive=std::any_of(lightScene.emitters.begin(),lightScene.emitters.end(),[](const auto& e){return e.valid!=0;});
         if(hasEmissive) {
-            if(!s.motionSlots().empty()&&!f.motionSinCosValid)throw std::logic_error("DI emitter domain requires exact uploaded motion phases");
-            referenceWorlds(s,f.motionSinCos.data(),emissiveWorlds);
-            if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;
+            if(emissiveDomain.update(lightScene.emitters,scene.worldMatrices()))++sceneSignal;
         }
         if(s.stats().structure||s.materialsChanged())++sceneSignal;
         // Every counter only grows, so the sum changes when one of them does.

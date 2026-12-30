@@ -16,7 +16,6 @@
 #include "renderer/rt_blend_rules.h"
 #include "renderer/cull_math.h"
 #include "core/log.h"
-#include "renderer/transform_math.h"
 #include "rendergraph/pass_context.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <array>
@@ -65,7 +64,6 @@ struct ShadowPasses::Impl {
     HistoryRegistry history;
     ViewHistories<MTL::Buffer*> solar; // sun visibility history, at `capacity` pixels
     void releaseSolar(){solar.release([this](MTL::Buffer* b){c.memory().release(b,MemoryCategory::RayTracing);});}
-    std::vector<float> worldMatrices;
     std::vector<ShadowBounds> casterBounds;
     u64 capacity=0, casterCapacity=0, graphVersion=1, casterRevision=1, materialRevision=1, lightRevision=1;
     struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;bool operator==(const Signal&)const=default;}; // F16.46: tapRule = shadowTapRuleKey of the frame's flags
@@ -157,7 +155,6 @@ struct ShadowPasses::Impl {
         reserve(store.slotCapacity(),frame.backingWidth,frame.backingHeight);
     }
     void reserve(u32 slotsCount,u32 w,u32 h) {
-        if(worldMatrices.size()<size_t(slotsCount)*16)worldMatrices.resize(size_t(slotsCount)*16);
         casterBounds.reserve(slotsCount);
         const u64 pixels=u64(w)*h;
         if(pixels>capacity) {
@@ -172,23 +169,10 @@ struct ShadowPasses::Impl {
             ++graphVersion;
         }
     }
-    void fullCasterBounds(const SceneStore& store,const Frame& f) {
-        const u32 count=store.slotCapacity();const auto instances=store.instances();
-        if(!store.motionSlots().empty() && !f.motionSinCosValid)
-            throw std::logic_error("Full-scene shadow bounds need the renderer's exact uploaded motion sin/cos table");
-        for(u32 slot=0;slot<count;++slot)std::memcpy(worldMatrices.data()+size_t(slot)*16,instances[slot].modelMatrix,64);
-        for(u32 slot:store.motionSlots()) {
-            const auto& motion=store.motions()[slot];const u32 k=std::min(motion.speedClass,SCENE_MOTION_CLASSES-1);
-            motionWorld(motion,f.motionSinCos[k*2],f.motionSinCos[k*2+1],worldMatrices.data()+size_t(slot)*16);
-        }
-        // Same parent-before-child order and arithmetic as scene_hier_level.
-        // Scratch is preallocated; there is no GPU readback or guessed motion.
-        for(u32 depth=1;depth<SCENE_MAX_LEVELS;++depth)for(u32 slot=0;slot<count;++slot) {
-            const auto& node=store.nodes()[slot];if(node.depth!=depth || !(instances[slot].flags&INSTANCE_FLAG_VALID))continue;
-            if(node.parentSlot>=count)throw std::logic_error("Shadow hierarchy parent out of range");
-            float matrix[16];mat4Mul(worldMatrices.data()+size_t(node.parentSlot)*16,node.local,matrix);
-            std::memcpy(worldMatrices.data()+size_t(slot)*16,matrix,64);
-        }
+    void fullCasterBounds(const SceneStore& store) {
+        const auto instances = store.instances();
+        const auto worldMatrices = scene.worldMatrices();
+        const u32 count = store.slotCapacity();
         casterBounds.clear();
         bool transmissive=false,featured=false;const auto materials=store.materials();
         bool blended=false; // F16 ticket 18b: a casting instance whose material has MATERIAL_FLAG_BLEND applied and a positive base alpha (shadowCoverageActivates: its coverage needs the map)
@@ -247,7 +231,7 @@ struct ShadowPasses::Impl {
         const bool coverageRequested=settings.mode==ShadowTechnique::Cascaded&&
             blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
         if(coverageRequested)requestTransmitPipelines();
-        fullCasterBounds(store,f);
+        fullCasterBounds(store);
         // F16 ticket 18b: final pipelines only (directive R20).  F16.46 (WP UNION) review round 3 (LIT): or failed, or usable under fallbackOnly
         // (PipelineCache::gateReady: the gate's term -- the caster passes bind the transmit pipelines whenever they have an object, the
         // flexible one under --debug-flexible-pipelines; a failed one leaves the glass casters opaque, the pre-ready behaviour).
@@ -319,7 +303,7 @@ struct ShadowPasses::Impl {
             for(u32 i=0;i<slot.expectedCount;++i) {
                 u32 flags=0;const auto& instance=store.instances()[i];
                 if((instance.flags&INSTANCE_FLAG_VALID)&&(instance.flags&INSTANCE_FLAG_CASTS_SHADOWS)&&instance.meshIndex<geometry.size()) {
-                    const auto sphere=cullWorldSphere(worldMatrices.data()+size_t(i)*16,geometry[instance.meshIndex].boundingSphere);
+                    const auto sphere=cullWorldSphere(scene.worldMatrices().data()+size_t(i)*16,geometry[instance.meshIndex].boundingSphere);
                     for(u32 cascade=0;cascade<4;++cascade)if(shadowCasterIntersects(params.cascades[cascade],sphere.x,sphere.y,sphere.z,sphere.r))flags|=1u<<cascade;
                 }
                 slot.expectedFlags[i]=flags;

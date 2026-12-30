@@ -919,7 +919,7 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     CHECK(host.find("if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;") != std::string::npos);
     CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);") != std::string::npos);
     CHECK(host.find("(!decision.reset?SHADOW_FLAG_HISTORY_VALID:0u)") != std::string::npos);
-    const std::string scanCall = "        fullCasterBounds(store,f);\n";
+    const std::string scanCall = "        fullCasterBounds(store);\n";
     const auto ordered = [&](const std::string& source) {
         const size_t scan = source.find(scanCall), key = source.find("const Signal signal{"), begin = source.find("history.begin(f.view");
         return scan != std::string::npos && key != std::string::npos && begin != std::string::npos && scan < key && key < begin;

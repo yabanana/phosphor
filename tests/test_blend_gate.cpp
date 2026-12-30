@@ -1471,11 +1471,11 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();")));
     // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
     // trigger, which a forced full always meets.
-    const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
+    const std::string rescan = "if(rt_&&store_->stats().instancesOrMaterialsChanged&&"
+                               "rt_->geometry().needsPromotion(store_->instances(),store_->materials())){";
     CHECK(countOf(engine, rescan) == 1u);
     CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
-    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
-                  rescan) == 0u);
+    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged&&", "store_->stats().fullMaterials&&"), rescan) == 0u);
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(particles_)particles_->dropUnsubmittedSync();", "")));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not

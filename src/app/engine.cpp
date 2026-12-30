@@ -1178,16 +1178,12 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
         ecs_->endFrame();
     }
     // A material edit can promote a proxy to full geometry. A forced resend alone was already checked.
-    if (rt_ && rt_->geometry().manifestApplied && store_->stats().instancesOrMaterialsChanged) {
-        bool reload = false;
-        for (u32 mesh : rtProxyProtectedMeshes(gpuScene_->getMeshCount(), store_->instances(), store_->materials()))
-            reload |= rt_->geometry().selections[mesh].level != RtProxyLevel::Full;
-        if (reload) {
-            LOG_INFO("RT: material assignment promotes protected meshes to full geometry");
-            context_->waitIdle();
-            drainFrameReadbacks();
-            rt_->loadScene(*gpuScene_, *store_, *textures_);
-        }
+    if (rt_ && store_->stats().instancesOrMaterialsChanged &&
+        rt_->geometry().needsPromotion(store_->instances(), store_->materials())) {
+        LOG_INFO("RT: material assignment promotes protected meshes to full geometry");
+        context_->waitIdle();
+        drainFrameReadbacks();
+        rt_->loadScene(*gpuScene_, *store_, *textures_);
     }
     if (rtProxyTransition_ && !rtProxyTransition_->afterSync(*store_, rt_->geometry())) {
         exitCode_ = 1;
@@ -1387,8 +1383,6 @@ std::optional<Engine::FrameCost> Engine::frame(float measuredDt) {
         sf.cut = viewCameraCut;
         sf.explicitCut = history.cut == ViewHistory::Cut::Explicit;
         sf.reset = scriptedReset || (atmosphere_ && atmosphere_->clockReset());
-        sf.motionSinCos = motionSinCos;
-        sf.motionSinCosValid = true;
         sf.constants = constants;
         sf.nearPlane = nearPlane;
         std::memcpy(sf.unjitteredVP, &unjittered[0][0], sizeof(sf.unjitteredVP));

@@ -79,7 +79,8 @@ MTL::Size threads1D(u32 n) { return MTL::Size::Make(std::max(n, 1u), 1, 1); }
 
 SceneRenderer::SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options)
     : context_(context), pipelines_(pipelines), salt_(options.pipelineSalt), genericOnly_(options.debugPipelineFallback),
-      forceVariant_(options.forceVariant), forwardEncoded_(!options.visibility), buffers_(context) {
+      forceVariant_(options.forceVariant), lighting_(opaqueLightingReceivers(options)),
+      forwardEncoded_(!options.visibility), buffers_(context) {
     if (forceVariant_ && *forceVariant_ >= pipe::forward::variantCount()) {
         throw std::runtime_error("--force-variant: expected 0.." + std::to_string(pipe::forward::variantCount() - 1));
     }
@@ -202,6 +203,7 @@ void SceneRenderer::loadScene(const SceneStore& store) {
     context_.waitIdle();
     buffers_.clear();
     buffers_.loadAll(store);
+    if (lighting_) worldMatrices_.reserve(size_t(store.slotCapacity()) * 16);
 }
 
 u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULight> lights,
@@ -224,7 +226,8 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     slotCount_    = store.slotCapacity();
     cullGroups_   = buffers_.cullGroups(std::max(slotCount_, 1u));
     motionCount_  = static_cast<u32>(store.motionSlots().size());
-    hierSteps_    = store.maxDepth() == 0 ? 0u : std::min(store.maxDepth() + 1, SCENE_MAX_LEVELS);
+    const u32 depth = store.maxDepth();
+    hierSteps_    = depth ? std::min(depth + 1, SCENE_MAX_LEVELS) : 0;
     commandCount_ = store.commandCount();
 
     // stageFrame may have replaced the material extension buffer.
@@ -299,6 +302,7 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     GPUMotionFrame motion{};
     motion.motionCount = motionCount_;
     std::ranges::copy(params.motionSinCos, motion.sinCos);
+    if (lighting_) store.evaluateWorlds(params.motionSinCos, worldMatrices_);
     motionFrame_ = put(&motion, sizeof(motion));
     std::array<GPUHierParams, SCENE_MAX_LEVELS> hier{};
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;

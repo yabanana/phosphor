@@ -272,6 +272,8 @@ public:
     [[nodiscard]] u32 instanceCount() const;
     /// Slots whose world matrix the GPU computes from a GPUMotion.
     [[nodiscard]] std::span<const u32> motionSlots() const;
+    // Evaluate the current mirror in slot order with exactly the phases sent to the GPU.
+    void evaluateWorlds(std::span<const float, SCENE_MOTION_CLASSES * 2> phases, std::vector<float>& worlds) const;
     /// CSR of children in slot space: children of slot s are
     /// childSlots()[childOffsets()[s] .. childOffsets()[s + 1]).
     [[nodiscard]] std::span<const u32> childOffsets() const; // slotCapacity() + 1

@@ -6,6 +6,7 @@
 #include "renderer/material_hold_rules.h"
 #include "renderer/material_record.h"
 #include "renderer/raster_transport_math.h"
+#include "renderer/transform_math.h"
 #include "renderer/transmission_route.h"
 #include "renderer/transparent_candidates.h"
 #include "scene/components.h"
@@ -19,6 +20,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -2226,6 +2228,32 @@ std::array<SceneStore::ClassRange, SCENE_CULL_CLASSES> SceneStore::classRanges()
 u32 SceneStore::commandCount() const { return static_cast<u32>(impl_->commandBuckets_.size()); }
 u32 SceneStore::slotCapacity() const { return impl_->slotEnd(); }
 u32 SceneStore::instanceCount() const { return impl_->liveCount_; }
+void SceneStore::evaluateWorlds(std::span<const float, SCENE_MOTION_CLASSES * 2> phases, std::vector<float>& worlds) const {
+    const auto slots = instances();
+    worlds.resize(slots.size() * 16);
+    const auto matrix = [&](size_t slot) { return worlds.data() + slot * 16; };
+    for (size_t slot = 0; slot < slots.size(); ++slot)
+        std::memcpy(matrix(slot), slots[slot].modelMatrix, 16 * sizeof(float));
+    const auto motion = motions();
+    for (u32 slot : motionSlots()) {
+        const auto& m = motion[slot];
+        const u32 i = 2 * std::min(m.speedClass, SCENE_MOTION_CLASSES - 1);
+        motionWorld(m, phases[i], phases[i + 1], matrix(slot));
+    }
+    // The CSR lists each live child once. Its slot can precede its parent after a bucket move.
+    const auto children = childSlots();
+    const auto hierarchy = nodes();
+    const auto levels = maxDepth();
+    for (u32 depth = 1; depth <= levels; ++depth) {
+        for (u32 slot : children) {
+            const auto& node = hierarchy[slot];
+            if (node.depth != depth) continue;
+            if (node.parentSlot >= slots.size()) throw std::logic_error("Shadow hierarchy parent out of range");
+            mat4Mul(matrix(node.parentSlot), node.local, matrix(slot));
+        }
+    }
+}
+
 std::span<const u32> SceneStore::motionSlots() const { return impl_->motionSlots_; }
 std::span<const u32> SceneStore::childOffsets() const { return impl_->csrOffsets_; }
 std::span<const u32> SceneStore::childSlots() const { return impl_->csrSlots_; }

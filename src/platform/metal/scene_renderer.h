@@ -153,6 +153,8 @@ public:
     [[nodiscard]] MTL::GPUAddress frameConstantsAddress() const { return frameConstants_; }
     [[nodiscard]] MTL::GPUAddress lightsAddress() const { return lightsAddress_; }
     /// The uploaded constants include the vertex-colour stream used by the transparent draw.
+    // Current lighting frame only. Valid until the next scene load or preparation.
+    [[nodiscard]] std::span<const float> worldMatrices() const { return worldMatrices_; }
     [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
     /// F15.1: the material extension buffer (FrameConstants::materialExtensions); 0 without extended materials.
@@ -213,6 +215,8 @@ private:
     u32                       featureUnion_ = 0, pipelineUnion_ = 0;
     MTL::RenderPipelineState* pipeline_ = nullptr;
     bool                      usingFallback_ = false;
+    const bool lighting_;
+    std::vector<float> worldMatrices_;
     const bool forwardEncoded_; // Visibility still requests variants but never serves the forward pipeline.
     MTL::DepthStencilState*   depthState_ = nullptr;
     MTL4::ArgumentTable*      arguments_  = nullptr; // forward + overlays

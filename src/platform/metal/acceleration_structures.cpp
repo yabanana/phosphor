@@ -234,7 +234,6 @@ struct AccelerationStructures::Impl {
         textures = &textureManager;
         if (!options.rtEnabled || scene.meshInfos().empty() || scene.vertices().empty() || !store.slotCapacity()) return;
         if (!renderer.vertexBuffer()) throw std::logic_error("RT load requires uploaded scene geometry");
-        const auto protectedMeshes = rtProxyProtectedMeshes(scene.getMeshCount(), store.instances(), store.materials());
         RtProxyManifest manifest;
         bool haveManifest = false;
         if (options.rtProxyManifest) {
@@ -244,7 +243,9 @@ struct AccelerationStructures::Impl {
             haveManifest = rtReadProxyManifest(path, manifest, error);
             if (!haveManifest) LOG_WARN("RT proxy manifest not used: %s", error.c_str());
         }
-        proxy = rtBuildProxyGeometry(scene, haveManifest ? &manifest : nullptr, protectedMeshes);
+        proxy = haveManifest ? rtBuildProxyGeometry(scene, &manifest, rtProxyProtectedMeshes(
+                                    scene.getMeshCount(), store.instances(), store.materials()))
+                             : rtBuildProxyGeometry(scene);
         if (options.rtProxyManifest && !proxy.manifestApplied)
             LOG_WARN("RT proxy uses full geometry: %s", proxy.diagnostic.c_str());
         *cpuVertices = scene.vertices();
@@ -584,14 +585,10 @@ struct AccelerationStructures::Impl {
         auto& f = frames[p.slot];
         if (f.recorded && context.frameEvent()->signaledValue() <= f.frame)
             throw std::logic_error("RT prepare attempted to overwrite an in-flight slot");
-        // Material-aware proxy acceptance is an asset contract. Refuse to keep
-        // a simplified mesh after it becomes MASK/emissive without recooking.
-        if (proxy.manifestApplied && (!store.materialDeltas().empty() || !store.instanceDeltas().empty() ||
-                                     store.stats().fullMaterials || store.stats().fullInstances)) {
-            for (u32 mesh : rtProxyProtectedMeshes(static_cast<u32>(meshTable.size()), store.instances(), store.materials()))
-                if (proxy.selections[mesh].level != RtProxyLevel::Full)
-                    throw std::runtime_error("RT proxy material assignment changed; reload with full/protected geometry");
-        }
+        // Keep the independent guard at the upload boundary, including forced resends.
+        if ((store.stats().instancesOrMaterialsChanged || store.stats().forcedFull) &&
+            proxy.needsPromotion(store.instances(), store.materials()))
+            throw std::runtime_error("RT proxy material assignment changed; reload with full/protected geometry");
         if (store.materialsChanged())
             for (const auto& material : store.materials())
                 if (material.baseColorTex != INVALID_TEXTURE_INDEX && material.baseColorTex >= textures->textureCount())
