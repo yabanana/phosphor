@@ -1038,7 +1038,7 @@ const std::vector<std::string>& frameOrder() {
         "noteF16ActivationAllocations(allocationsBefore,true);",
         "facts.forcePresent=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT;",
         "constu64version=transparency_->version();transparency_->prepareFrame(facts,params);if(transparency_->version()!=version){",
-        "if(f16Activated_&&recorder_.started()&&!pendingSwitch_){",
+        "if(f16Activated_)recorder_.activated(static_cast<u32>(run_->type()));",
         "if(f16Activated_||toggled)f16ActivationPending_=true;}",
         "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());"};
     return order;
@@ -1150,8 +1150,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
     // The apply frame's switch never replaces one the frame already carries and needs a run-time activation; the toggle alone lists.
-    CHECK_FALSE(inOrderOnce(damage(frameBody, "&&recorder_.started()&&!pendingSwitch_){", "&&recorder_.started()){"), frameOrder()));
-    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_&&recorder_.started()", "if(recorder_.started()"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_)recorder_.activated(", "recorder_.activated("), frameOrder()));
     CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_||toggled)", "if(f16Activated_)"), frameOrder()));
     // (d) prepareF16TransparentList.
     const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
@@ -1381,8 +1380,7 @@ bool unacquiredHolds(const std::string& engine) {
     // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
     // counted here (measured).
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
-               "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();recorder_.unacquired(store_->stats());"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
                "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnstd::nullopt;";
 }
@@ -1462,11 +1460,7 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK(unacquiredHolds(engine));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "")));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "++recorder_.scene.unacquiredFrames;if", "if"))); // fourth review item 3
-    // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;", "")));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;",
-                                       "if(store_->stats().structure)++recorder_.scene.structureChanges;")));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "recorder_.unacquired(store_->stats());", "")));
     // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", "")));
     // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).

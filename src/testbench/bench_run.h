@@ -11,6 +11,7 @@ class SceneStore;
 // One simulation lifetime. Updates advance even when the drawable is missing.
 class BenchRun {
 public:
+    // The launch options are immutable and outlive the run.
     BenchRun(TestBenchType type, const LaunchOptions& options, float aspect);
     void setup(ECS&, GpuScene&, TextureManager&);
     struct Step {
@@ -22,7 +23,7 @@ public:
     [[nodiscard]] TestBenchType type() const { return type_; }
     [[nodiscard]] const TestBench& bench() const { return *bench_; }
     [[nodiscard]] const Camera& camera() const { return camera_; }
-    void applyAltitude();
+    [[nodiscard]] const Camera& renderCamera(); // Only after drawable acquisition.
 
 private:
     const LaunchOptions& options_;
@@ -31,6 +32,7 @@ private:
     Camera camera_;
     double time_ = 0;
     u32 updates_ = 0;
+    u32 lastShot_ = 0; // Previous simulated shot, including updates without a drawable.
     bool orbit_ = false;
 };
 

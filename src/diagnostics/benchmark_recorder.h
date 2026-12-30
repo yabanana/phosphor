@@ -4,6 +4,7 @@
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
 #include "diagnostics/frame_trace.h"
+#include "diagnostics/frame_stats.h"
 #include "diagnostics/pass_timings.h"
 #include "pipeline/pipeline_registry.h"
 
@@ -41,7 +42,6 @@ struct PartialPasses {
 /// The measured frames of a run: their window, their samples and the module counters at their start.  The per-pass
 /// statistics also serve the interactive panel, so the recorder exists without a benchmark.
 class BenchmarkRecorder {
-public:
     struct SceneSamples {
         std::vector<float> sim, sceneSync, prepare, ui, graph, submit;            // CPU ms
         std::vector<float> uploadBytes, deltaRecords, cpuCommands;                 // per encoded frame
@@ -51,20 +51,22 @@ public:
         u32 unacquiredFrames  = 0; // iterations without a drawable
         u32 forcedFullUploads = 0;
         std::vector<SceneReport::FullUploadFrame> fullUploadFrames;
-    };
+    } scene;
     struct MeshletSamples {
         std::vector<float> candidates, drawnA, frustum, cone, historyRejected, drawnB, occludedB, primitives, emitted, sizeCulled;
         u32 overflowFrames = 0;
         u32 historyResets  = 0;
-    };
+    } meshlets;
     struct RtSamples {
         std::vector<float> tlasMs, probeMs, probeNsPerRay;
         u64 probeRays = 0, alphaTests = 0, opaqueAlphaTests = 0;
-    };
+    } rt;
+    std::optional<SwitchRecord> pendingSwitch_;
+    u32 requests_ = 0;
+    double requestMs_ = 0, compileMs_ = 0;
 
-    SceneSamples     scene;
-    MeshletSamples   meshlets;
-    RtSamples        rt;
+public:
+    FrameStats display;
     F16MemorySamples memory;
     u32              frameFlags = 0; // FrameFlags of the frame being produced
 
@@ -74,6 +76,10 @@ public:
         u32 commands, wholeUpload;
     };
     void submitted(const SceneSyncStats&, const Submission&);
+    void unacquired(const SceneSyncStats&);
+    void structureChanged() { if (started()) ++scene.structureChanges; }
+    void historyReset() { if (started()) ++meshlets.historyResets; }
+    [[nodiscard]] u32 structureChanges() const { return scene.structureChanges; }
     void sampleScene(const SceneStore&, const GPUSceneCounters&, GpuDrivenMode);
     bool sampleMeshlets(const GPUMeshletCounters&, bool triangleCull);
     void sampleRt(const GPURtCounters&);
@@ -87,9 +93,11 @@ public:
     [[nodiscard]] const MeasurementStart& start() const { return start_; }
     [[nodiscard]] HeapUse heapAtStart() const { return heapAtStart_; }
 
-    /// One measured CPU frame, its flags taken here.  `shown` is the switch it is the first to show: the iteration that
-    /// performed one may have had no drawable, so the record and its flag are tied to a frame only here.
-    void addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown);
+    // A real switch takes precedence over a toggle. Both survive unacquired iterations.
+    void beginIteration(const pipe::PipelineStats& stats, double requestMs);
+    void switched(const SwitchRecord& record) { pendingSwitch_ = record; }
+    void activated(u32 bench);
+    void addFrame(FrameRecord record, const pipe::PipelineStats& stats, double requestMs);
     [[nodiscard]] u32 frameCount() const { return static_cast<u32>(trace_.frames().size()); }
     [[nodiscard]] const FrameTrace& trace() const { return trace_; }
 

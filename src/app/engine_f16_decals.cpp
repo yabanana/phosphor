@@ -94,7 +94,7 @@ void Engine::syncF16Decals() {
     allocationExtent(renderBackingWidth_, renderBackingHeight_, context_->width(), context_->height(), options_.referenceScale, width, height);
     const u64 events = decals_->allocationEvents();
     decals_->sync(*ecs_, *store_, width, height);
-    if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a run-time activation (counted with or without the buffer allocation)
+    if (decals_->allocationEvents() != events) recorder_.structureChanged(); // a run-time activation (counted with or without the buffer allocation)
 }
 
 void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWidth, u32 renderHeight, float mipBias) {
@@ -108,7 +108,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     const u64 events = decals_->allocationEvents();
     decals_->prepareFrame(slot, constants, run_->camera().getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
     constants.decalFrame = decals_->frameAddress();
-    if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a growth of the mask capacity
+    if (decals_->allocationEvents() != events) recorder_.structureChanged(); // a growth of the mask capacity
     // The sites take the DECALS marker exactly while the pass is present: all or nothing.
     const bool applied = decals_->present();
     visibility_->setDecalsApplied(applied);

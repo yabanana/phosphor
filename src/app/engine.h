@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/input.h"
 #include "core/types.h"
 #include "diagnostics/benchmark_recorder.h"
 #include "options/launch_options.h"
@@ -35,7 +36,6 @@ namespace phosphor {
 class CaptureSet;
 class SelfChecks;
 class ECS;
-class FrameStats;
 class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
@@ -49,7 +49,6 @@ class GraphDebugPasses;
 class AsyncComputeProbe;
 class DebugOverlays;
 class ImGuiRenderer;
-class Input;
 class MetalContext;
 class MetalGraphExecutor;
 class MemoryPressureMonitor;
@@ -225,7 +224,6 @@ private:
     /// Declare every pass of the frame graph (reset first); no compilation.
     void declareFrameGraph();
     void drawUi();
-    void recordBenchmarkFrame(const FrameRecord& record);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
     void pollShaderReload();
     /// Path of the pipeline archive to load ("" = none), from the options.
@@ -333,9 +331,8 @@ private:
     std::unique_ptr<GpuScene>   gpuScene_;
     std::unique_ptr<SceneStore> store_;       // F5.1 CPU mirror of the GPU scene
     std::vector<GPULight>       lights_;      // extracted every frame (few)
-    std::unique_ptr<Input>      input_;
+    Input                       input_;
     u64                         lastTick_ = 0; // SDL performance counter at the previous frame
-    std::unique_ptr<FrameStats> frameStats_;
 
     std::optional<BenchRun> run_;
     std::optional<TestBenchType> pendingBench_;
@@ -353,13 +350,6 @@ private:
     ViewHistory viewHistory_;
     u32 shaderGeneration_ = ~u32{0};
 
-    // F3 hitch measurement: per-frame records and bench-switch phases.
-    std::optional<SwitchRecord> pendingSwitch_;         // until the frame that shows it is recorded
-    /// The pipeline counters when the iteration started, or the one that performed the pending switch.
-    struct PipelineCosts {
-        u32    requests = 0;
-        double requestMs = 0.0, renderThreadCompileMs = 0.0;
-    } costsBefore_;
     bool                        classManifestExported_ = false; // --export-class-manifest (F15.2): written once, after the first scene sync
     std::chrono::steady_clock::time_point launch_;
     bool                        neverArrivesLogged_ = false; // F16.46 (WP UNION) review round 4 (R4-2): once per episode

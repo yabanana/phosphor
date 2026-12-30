@@ -58,14 +58,14 @@ public:
     /// copied; windows and measured frames cleared.
     void configure(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes);
 
-    /// One resolved frame: `ms`/`valid` have unitCount() entries.  `frameSpanMs`
-    /// = graphics queue span of the frame (first commit start to last unit end),
-    /// negative if unknown.  A `measured` frame is kept for the report.
     struct RtTimes {
         float update = 0, probe = 0;
         u32 updateParts = 0;
         bool probeValid = false;
     };
+    /// One resolved frame: `ms`/`valid` have unitCount() entries.  `frameSpanMs`
+    /// = graphics queue span of the frame (first commit start to last unit end),
+    /// negative if unknown.  A `measured` frame is kept for the report.
     RtTimes addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured);
 
     [[nodiscard]] u32 unitCount() const { return static_cast<u32>(units_.size()); }

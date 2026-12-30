@@ -178,7 +178,7 @@ bool Engine::prepareF16TransparentList(const TransparentListFacts& facts) {
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
         if (transparentHeldEdits(facts) > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in); R7 residual: any held delta
-        if (mesh_->transparentAllocations() != before && recorder_.started()) ++recorder_.scene.structureChanges;
+        if (mesh_->transparentAllocations() != before) recorder_.structureChanged();
         noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
@@ -259,11 +259,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     const u64 version = transparency_->version();
     transparency_->prepareFrame(facts, params);
     if (transparency_->version() != version) {
-        // A held edit that this frame shows is a switch for the hitch analysis, unless the frame already carries one.
-        if (f16Activated_ && recorder_.started() && !pendingSwitch_) {
-            const u32 bench = static_cast<u32>(run_->type());
-            pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
-        }
+        if (f16Activated_) recorder_.activated(static_cast<u32>(run_->type()));
         // The graph recompiles: its allocations are listed after a run-time activation and on a bench toggle, which alone is no
         // activation.  The first presence of a declared scene is neither.
         if (f16Activated_ || toggled) f16ActivationPending_ = true;
@@ -417,7 +413,7 @@ void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     if (context_->memory().allocationCount() == before) return;
     f16Activated_ = true;
     f16ActivationPending_ = true;
-    if (structureChange && recorder_.started()) ++recorder_.scene.structureChanges;
+    if (structureChange) recorder_.structureChanged();
 }
 
 void Engine::flushF16ActivationFrame() {

@@ -2,7 +2,6 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
-#include "renderer/scene_upload_route.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -26,13 +25,29 @@ void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const Me
     heapAtStart_ = heapUse();
 }
 
-void BenchmarkRecorder::addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown) {
+void BenchmarkRecorder::beginIteration(const pipe::PipelineStats& stats, double requestMs) {
+    frameFlags = 0;
+    if (pendingSwitch_) return;
+    requests_ = stats.requests;
+    requestMs_ = requestMs;
+    compileMs_ = stats.renderThreadCompileMs;
+}
+
+void BenchmarkRecorder::activated(u32 bench) {
+    if (started() && !pendingSwitch_) pendingSwitch_ = SwitchRecord{.fromBench = bench, .toBench = bench};
+}
+
+void BenchmarkRecorder::addFrame(FrameRecord record, const pipe::PipelineStats& stats, double requestMs) {
     record.flags = frameFlags;
-    if (shown) {
-        record.flags |= FrameBenchSwitch;
-        SwitchRecord sw = *shown;
-        sw.frame        = frameCount();
+    if (pendingSwitch_) {
+        auto& sw = *pendingSwitch_;
+        sw.pipelinesRequested = stats.requests - requests_;
+        sw.pipelineRequestMs = static_cast<float>(requestMs - requestMs_);
+        sw.renderThreadCompileMs = static_cast<float>(stats.renderThreadCompileMs - compileMs_);
+        sw.frame = frameCount();
         trace_.addSwitch(sw);
+        pendingSwitch_.reset();
+        record.flags |= FrameBenchSwitch;
     }
     trace_.addFrame(record);
 }
@@ -40,6 +55,12 @@ void BenchmarkRecorder::addFrame(FrameRecord record, const std::optional<SwitchR
 void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes) {
     passTimings_.configure(plan, passes);
     if (started()) passTimings_.reserveMeasure(static_cast<u32>(lastFrame_ - firstFrame_ + 1));
+}
+
+void BenchmarkRecorder::unacquired(const SceneSyncStats& sync) {
+    if (!started()) return;
+    ++scene.unacquiredFrames;
+    if (sync.ownStructure) ++scene.structureChanges;
 }
 
 void BenchmarkRecorder::submitted(const SceneSyncStats& sync, const Submission& s) {

@@ -38,7 +38,7 @@ CameraShot temporalShot(const TestBench& bench, TestBenchType type, double time)
         base.position.z += float(time - 2) * 0.7f;
     } else if (phase == 2) {
         base.position += glm::vec3(-2, 0, 1);
-        base.target.x += std::sin(float(time) * 5) * 2;
+        base.target += glm::vec3(std::sin(float(time) * 5) * 2, 0, 0);
     } else {
         base.position.x += float(8 - time) * 0.8f;
     }
@@ -98,19 +98,13 @@ void BenchRun::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
 
 BenchRun::Step BenchRun::advance(const Input& input, float dt, u32 presented, float aspect) {
     BenchStep step{.update = updates_, .before = time_, .now = time_ + dt, .dt = dt, .frame = presented};
+    const auto shot = options_.temporalScript ? temporalShot(*bench_, type_, std::fmod(step.now, 8.0))
+                                               : bench_->scriptedCamera(step.now, step.update);
     bool cut = false;
-    std::optional<CameraShot> shot;
-    if (options_.temporalScript) {
-        shot = temporalShot(*bench_, type_, std::fmod(step.now, 8.0));
-        cut = shot->index != static_cast<u32>(std::fmod(step.before, 8.0) / 2.0);
-    } else {
-        shot = bench_->scriptedCamera(step.now, step.update);
-        if (shot && step.update > 0) {
-            const auto prior = bench_->scriptedCamera(step.before, step.update - 1);
-            cut = prior && prior->index != shot->index;
-        }
-    }
     if (shot) {
+        // The global script starts in phase zero. A bench's first shot establishes its own starting point.
+        cut = (options_.temporalScript || step.update > 0) && lastShot_ != shot->index;
+        lastShot_ = shot->index;
         aim(camera_, {.position = shot->position, .target = shot->target});
         orbit_ = false;
     } else if (orbit_) {
@@ -137,11 +131,12 @@ BenchEvents BenchRun::update(BenchStep step, ECS& ecs, const SceneStore& store, 
     return bench_->update(step, ecs);
 }
 
-void BenchRun::applyAltitude() {
-    if (!options_.planetCameraHeight) return;
+const Camera& BenchRun::renderCamera() {
+    if (!options_.planetCameraHeight) return camera_;
     auto position = camera_.getPosition();
     position.y = float(double(*options_.planetCameraHeight) + double(options_.cameraClimb) * time_);
     camera_.setPosition(position);
+    return camera_;
 }
 
 } // namespace phosphor

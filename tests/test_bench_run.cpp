@@ -79,6 +79,32 @@ TEST_CASE("bench run: the camera and the ECS consume the same simulated step") {
     store.sync(ecs, scene);
     CHECK(store.stats().hasGpuWork());
     CHECK(store.verifyAgainstEcs(ecs, scene).empty());
-    run.applyAltitude();
-    CHECK(run.camera().getPosition().y == 21.5f);
+    CHECK(run.renderCamera().getPosition().y == 21.5f);
+}
+
+TEST_CASE("bench run: the first temporal phase can cut but the first bench shot cannot") {
+    Input input;
+    LaunchOptions options;
+    options.cullingScript = true;
+    BenchRun bench(TestBenchType::CullingViz, options, 1);
+    CHECK_FALSE(bench.advance(input, 6, 0, 1).cameraCut);
+    LaunchOptions global;
+    global.temporalScript = true;
+    BenchRun temporal(TestBenchType::TorusDemo, global, 1);
+    CHECK(temporal.advance(input, 2, 0, 1).cameraCut);
+    CHECK_FALSE(temporal.advance(input, 0, 0, 1).cameraCut);
+}
+
+TEST_CASE("bench run: fixture angles use elapsed time and clamp at 85 degrees") {
+    LaunchOptions options;
+    options.cameraPitch = 90;
+    options.cameraYawRate = 10;
+    BenchRun run(TestBenchType::TorusDemo, options, 1);
+    (void)run.advance(Input{}, 1, 0, 1);
+    const auto before = run.camera().getFront();
+    (void)run.advance(Input{}, 0, 0, 1);
+    CHECK(run.camera().getFront() == before);
+    CHECK(before.y == doctest::Approx(std::sin(glm::radians(85.0f))));
+    (void)run.advance(Input{}, 1, 1, 1);
+    CHECK(run.camera().getFront().x != before.x);
 }
