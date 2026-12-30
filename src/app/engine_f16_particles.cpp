@@ -9,7 +9,6 @@
 #include "platform/metal/transparency_passes.h" // F16 ticket 33b: the particle draw
 #include "renderer/particle_step_control.h"
 #include "renderer/scene_store.h" // F16 ticket 35a: slotCapacity
-#include "scene/camera.h"
 #include "testbench/testbench.h"
 
 #include <memory>
@@ -54,7 +53,7 @@ void Engine::prepareF16Particles(u32 slot, u64 frameIndex) {
 }
 
 void Engine::setF16ParticleView(const FrameConstants& constants) {
-    if (particles_) particles_->setOrderView(constants.view, camera_->getNear());
+    if (particles_) particles_->setOrderView(constants.view, run_->camera().getNear());
 }
 
 void Engine::prepareF16ParticleLighting(const GiEnvironment& environment) {

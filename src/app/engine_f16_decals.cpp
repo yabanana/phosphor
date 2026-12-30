@@ -12,7 +12,6 @@
 #include "renderer/decal_mask.h"
 #include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
-#include "scene/camera.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -80,7 +79,7 @@ void Engine::loadF16Decals() {
     // F16 closure (rule O7): a bench that creates its decals after setup (decal-clip, decal-appear, decal-mask-appear, decal-toggle with a toggle
     // period) takes the module's per-slot buffers here, not at the update that creates the first row (frame 60 of a clip: 9 GPU allocations
     // inside the measured frames).  The module stays inactive: its first row still activates it, as a counted structure change (syncF16Decals).
-    if (activeBench_->createsDecalsLate()) decals_->reserve(width, height);
+    if (run_->bench().createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
     if (decals_->hasRows()) {
         (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt), *visibility_, directLighting_.get(), *pipelines_, *store_);
@@ -107,7 +106,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     if (decals_->hasRows()) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
     decals_->setSitesReady(sitesReady);
     const u64 events = decals_->allocationEvents();
-    decals_->prepareFrame(slot, constants, camera_->getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
+    decals_->prepareFrame(slot, constants, run_->camera().getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
     constants.decalFrame = decals_->frameAddress();
     if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a growth of the mask capacity
     // The sites take the DECALS marker exactly while the pass is present: all or nothing.

@@ -168,6 +168,7 @@ add_library(phosphor_core STATIC
     src/testbench/scene_lighting.cpp
     src/testbench/scene_viewer.cpp
     src/testbench/stress_test.cpp
+    src/testbench/bench_run.cpp
     src/testbench/testbench.cpp
     src/testbench/torus_demo.cpp
 )

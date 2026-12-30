@@ -14,6 +14,10 @@
 
 namespace phosphor {
 
+class SceneStore;
+class GpuScene;
+struct SceneSyncStats;
+
 /// Live blocks and bytes of the CPU heap.
 struct HeapUse {
     u64 blocks = 0;
@@ -64,6 +68,16 @@ public:
     F16MemorySamples memory;
     u32              frameFlags = 0; // FrameFlags of the frame being produced
 
+    struct Submission {
+        float sim, sync, prepare, ui, graph, submit;
+        u64 bytes;
+        u32 commands, wholeUpload;
+    };
+    void submitted(const SceneSyncStats&, const Submission&);
+    void sampleScene(const SceneStore&, const GPUSceneCounters&, GpuDrivenMode);
+    bool sampleMeshlets(const GPUMeshletCounters&, bool triangleCull);
+    void sampleRt(const GPURtCounters&);
+
     /// Start measuring `frames` frames from GPU frame `firstFrame`.  Every sample vector is reserved, so recording does
     /// not allocate, and `heapUse` is read after that.  The per-pass vectors are sized for the graph of this moment: with
     /// none yet (no warm-up), or one compiled later with more timed units, they grow inside the measured frames.
@@ -82,7 +96,7 @@ public:
     /// The frame graph was compiled: the per-pass statistics restart.
     void configurePasses(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes);
     /// The GPU times of one completed frame, measured or not.
-    void addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs);
+    void addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs, std::optional<u32> rays = std::nullopt);
     [[nodiscard]] const PassTimings& passTimings() const { return passTimings_; }
 
     /// Attach the GPU frame times and summarise every sample into `report` (its gpuTiming already set).  Returns the two
@@ -97,6 +111,9 @@ private:
     MeasurementStart start_;
     HeapUse          heapAtStart_;
 };
+
+/// The final scene uses the GPU's instance counts when indirect arguments are supplied.
+PassWork forwardWork(const GpuScene&, const SceneStore&, const u32* drawArgs, u64 pixels, u32 lights);
 
 /// The stdout lines of the end of a run that come from the report alone (scripts collect them).
 [[nodiscard]] std::string formatRtLine(const RtReport& r);

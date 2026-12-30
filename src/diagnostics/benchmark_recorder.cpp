@@ -1,5 +1,9 @@
 #include "diagnostics/benchmark_recorder.h"
 
+#include "renderer/gpu_scene.h"
+#include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
+#include <algorithm>
 #include <cstdio>
 
 namespace phosphor {
@@ -38,8 +42,64 @@ void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, std::span<co
     if (started()) passTimings_.reserveMeasure(static_cast<u32>(lastFrame_ - firstFrame_ + 1));
 }
 
-void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs) {
-    passTimings_.addFrame(ms, valid, spanMs, measured(frame));
+void BenchmarkRecorder::submitted(const SceneSyncStats& sync, const Submission& s) {
+    scene.sim.push_back(s.sim);
+    scene.sceneSync.push_back(s.sync);
+    scene.prepare.push_back(s.prepare);
+    scene.ui.push_back(s.ui);
+    scene.graph.push_back(s.graph);
+    scene.submit.push_back(s.submit);
+    scene.uploadBytes.push_back(static_cast<float>(s.bytes));
+    scene.deltaRecords.push_back(static_cast<float>(sync.deltaRecords()));
+    scene.cpuCommands.push_back(static_cast<float>(s.commands));
+    if (sync.ownStructure) ++scene.structureChanges;
+    if (sync.forcedFull) ++scene.forcedFullUploads;
+    if (s.wholeUpload && scene.fullUploadFrames.size() < scene.fullUploadFrames.capacity())
+        scene.fullUploadFrames.push_back({frameCount(), s.wholeUpload});
+}
+
+void BenchmarkRecorder::sampleScene(const SceneStore& store, const GPUSceneCounters& c, GpuDrivenMode mode) {
+    const bool gpu = mode == GpuDrivenMode::On;
+    scene.visible.push_back(static_cast<float>(gpu ? c.visible : store.instanceCount()));
+    scene.culledFrustum.push_back(static_cast<float>(c.culledFrustum));
+    scene.culledDistance.push_back(static_cast<float>(c.culledDistance));
+    scene.culledSize.push_back(static_cast<float>(c.culledSize));
+    // The CPU path issues one draw per nonempty bucket. The GPU already counted its own commands.
+    const auto draws = gpu ? c.drawCommands : std::ranges::count_if(store.buckets(), [](const auto& b) { return b.count > 0; });
+    scene.drawCommands.push_back(static_cast<float>(draws));
+    scene.queueOverflow = std::max(scene.queueOverflow, c.queueOverflow);
+}
+
+bool BenchmarkRecorder::sampleMeshlets(const GPUMeshletCounters& c, bool triangleCull) {
+    meshlets.candidates.push_back(static_cast<float>(c.candidates));
+    meshlets.drawnA.push_back(static_cast<float>(c.drawnA));
+    meshlets.frustum.push_back(static_cast<float>(c.frustum));
+    meshlets.cone.push_back(static_cast<float>(c.cone));
+    meshlets.historyRejected.push_back(static_cast<float>(c.historyRejected));
+    meshlets.drawnB.push_back(static_cast<float>(c.drawnB));
+    meshlets.occludedB.push_back(static_cast<float>(c.occludedB));
+    const auto primitives = c.primitivesA + c.primitivesB;
+    meshlets.primitives.push_back(static_cast<float>(primitives));
+    meshlets.emitted.push_back(static_cast<float>(triangleCull ? c.emitted : primitives));
+    meshlets.sizeCulled.push_back(static_cast<float>(c.sizeCulled));
+    if (c.overflow) ++meshlets.overflowFrames;
+    return c.overflow != 0;
+}
+
+void BenchmarkRecorder::sampleRt(const GPURtCounters& c) {
+    rt.probeRays += c.rays;
+    rt.alphaTests += c.alphaTests;
+    rt.opaqueAlphaTests += c.opaqueAlphaTests;
+}
+
+void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs, std::optional<u32> rays) {
+    const auto sample = passTimings_.addFrame(ms, valid, spanMs, measured(frame));
+    if (!rays) return;
+    if (sample.updateParts == 2) rt.tlasMs.push_back(sample.update);
+    if (sample.probeValid && *rays) {
+        rt.probeMs.push_back(sample.probe);
+        rt.probeNsPerRay.push_back(sample.probe * 1000000.0f / static_cast<float>(*rays));
+    }
 }
 
 std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const std::vector<float>& gpuMs) {
@@ -96,6 +156,26 @@ std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const
     const u32 passFrames = passTimings_.measuredFrames();
     if (passFrames >= frameCount()) return std::nullopt;
     return PartialPasses{passFrames, frameCount()};
+}
+
+PassWork forwardWork(const GpuScene& scene, const SceneStore& store, const u32* args, u64 pixels, u32 lights) {
+    PassWork w{.pass = "Forward", .pixels = pixels, .lights = lights};
+    const auto& infos = scene.meshInfos();
+    const u64 totalVertices = scene.vertices().size();
+    const auto buckets = store.buckets();
+    for (const auto& b : buckets) {
+        if (b.mesh >= infos.size() || infos[b.mesh].indexCount == 0) continue;
+        const u64 instances = args ? args[2 * b.command] : b.count;
+        if (instances == 0) continue;
+        const GPUMeshInfo& info = infos[b.mesh];
+        const u64 end = b.mesh + 1 < infos.size() ? infos[b.mesh + 1].vertexOffset : totalVertices;
+        const u64 meshVertices = end > info.vertexOffset ? end - info.vertexOffset : 0;
+        ++w.draws;
+        w.instances += instances;
+        w.indices += u64(info.indexCount) * instances;
+        w.vertices += meshVertices * instances;
+    }
+    return w;
 }
 
 std::string formatRtLine(const RtReport& r) {

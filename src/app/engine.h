@@ -16,9 +16,8 @@
 #include "renderer/render_resolution.h"
 #include "renderer/surface_epochs.h"
 #include "renderer/view_history.h"
-#include "renderer/scene_extract.h"
 #include "testbench/scene_lighting.h"
-#include "testbench/testbench.h"
+#include "testbench/bench_run.h"
 
 #include <SDL3/SDL_scancode.h>
 #include <glm/glm.hpp>
@@ -33,7 +32,6 @@ struct SDL_Window;
 
 namespace phosphor {
 
-class Camera;
 class CaptureSet;
 class SelfChecks;
 class ECS;
@@ -99,7 +97,6 @@ private:
     void injectSyntheticInput();
     void handleShortcut(SDL_Scancode key);
     void switchTestBench(TestBenchType type);
-    void aimCamera(const CameraSetup& setup);
     void logMemory() const;
     void fillMemoryInfo();
     void handleMemoryPressure();
@@ -244,14 +241,11 @@ private:
     bool writeOutput(const std::string& path, std::string_view text);
     /// F4.1: consume the GPU times of a completed frame (panel window,
     /// benchmark measurement, Tracy GPU zones, capture threshold).
-    void onFrameTimes(const GpuTimestamps::Resolved& r);
-    /// F5: the GPU scene counters of the frame that last used `slot` (it is
-    /// complete): report samples and the panel.
-    void onSceneCounters(u32 slot);
+    void onFrameTimes(const GpuTimestamps::Resolved& r, std::optional<u32> rays);
+    /// Consume the slot before reuse. Its ray count goes with that same slot's timestamps.
+    [[nodiscard]] std::optional<u32> onSceneCounters(u32 slot);
     /// GPU must be idle; preserve pending counters/times before resource reset.
     void drainFrameReadbacks();
-    /// OPT-0.4 work of the forward pass for the report (F5: from the scene store).
-    [[nodiscard]] ForwardWork sceneForwardWork(u32 width, u32 height) const;
 
     // The first member, so it goes last: the context uses the view's layer.  Also releases a start the constructor refuses.
     struct Host {
@@ -272,7 +266,6 @@ private:
     std::unique_ptr<AccelerationStructures> rt_;
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
     std::unique_ptr<RtVisibilityChecker> rtVisibility_;
-    std::array<u32, METAL_FRAMES_IN_FLIGHT> rtRays_{}; // per slot, of its last completed frame
     std::unique_ptr<VisibilityRenderer> visibility_;
     std::unique_ptr<ShadowPasses> shadows_;
     std::unique_ptr<DirectLightingPasses> directLighting_;
@@ -340,20 +333,16 @@ private:
     std::unique_ptr<GpuScene>   gpuScene_;
     std::unique_ptr<SceneStore> store_;       // F5.1 CPU mirror of the GPU scene
     std::vector<GPULight>       lights_;      // extracted every frame (few)
-    double                      sceneTime_ = 0.0; // simulated seconds since the bench started (motion)
-    std::unique_ptr<Camera>     camera_;
     std::unique_ptr<Input>      input_;
     u64                         lastTick_ = 0; // SDL performance counter at the previous frame
     std::unique_ptr<FrameStats> frameStats_;
 
-    std::unique_ptr<TestBench> activeBench_;
-    TestBenchType              currentBench_ = TestBenchType::TorusDemo;
+    std::optional<BenchRun> run_;
     std::optional<TestBenchType> pendingBench_;
 
     // Benchmark mode (--frames): presented frames so far and measured samples.
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
-    u32                      benchUpdates_    = 0; // updates of the active bench, frames without a drawable included
     size_t                   switchSequenceIndex_ = 0; // for --switch-sequence (index of the current bench in the list)
     u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
@@ -411,7 +400,6 @@ private:
     RenderSettings settings_;
     /// --overlay, changed from the Rendering panel.
     [[nodiscard]] OverlayMode overlay() const { return static_cast<OverlayMode>(settings_.overlay); }
-    bool           orbitMode_ = false;
     bool           running_   = true;
     int            exitCode_  = 0;
 };

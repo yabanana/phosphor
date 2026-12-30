@@ -61,7 +61,12 @@ public:
     /// One resolved frame: `ms`/`valid` have unitCount() entries.  `frameSpanMs`
     /// = graphics queue span of the frame (first commit start to last unit end),
     /// negative if unknown.  A `measured` frame is kept for the report.
-    void addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured);
+    struct RtTimes {
+        float update = 0, probe = 0;
+        u32 updateParts = 0;
+        bool probeValid = false;
+    };
+    RtTimes addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured);
 
     [[nodiscard]] u32 unitCount() const { return static_cast<u32>(units_.size()); }
     [[nodiscard]] const std::string& unitName(u32 unit) const { return units_[unit].name; }
@@ -86,7 +91,9 @@ public:
     [[nodiscard]] std::string framesCsv() const;
 
 private:
+    enum class RtUnit { Other, Update, Probe };
     struct Unit {
+        RtUnit rt = RtUnit::Other;
         std::string name;
         std::string queue;           // "graphics" / "async"
         u64         dramBytes = 0;

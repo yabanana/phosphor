@@ -94,7 +94,7 @@ void Engine::noteF16ToggleTimeout(u32 waited) {
 
 bool Engine::finishF16ActivationToggle() {
     // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
-    const std::optional<u32> waited = activeBench_->pendingToggle();
+    const std::optional<u32> waited = run_->bench().pendingToggle();
     if (!waited) return true;
     std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), *waited,
                 static_cast<unsigned long long>(context_->frameIndex()));
@@ -261,7 +261,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     if (transparency_->version() != version) {
         // A held edit that this frame shows is a switch for the hitch analysis, unless the frame already carries one.
         if (f16Activated_ && recorder_.started() && !pendingSwitch_) {
-            const u32 bench = static_cast<u32>(currentBench_);
+            const u32 bench = static_cast<u32>(run_->type());
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
         // The graph recompiles: its allocations are listed after a run-time activation and on a bench toggle, which alone is no

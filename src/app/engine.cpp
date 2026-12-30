@@ -53,6 +53,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/forward_frame_inputs.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
@@ -62,7 +63,6 @@
 #include "rendergraph/graph_lint.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/pass_context.h"
-#include "scene/camera.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -368,7 +368,6 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                                      options_.geometryPath == GeometryPath::Mesh ? MESHLET_MAX_PER_MESH : ~0u);
     }
     store_      = std::make_unique<SceneStore>();
-    camera_     = std::make_unique<Camera>(glm::radians(60.0f), static_cast<float>(w) / std::max(h, 1), 0.05f);
     input_      = std::make_unique<Input>();
     lastTick_   = SDL_GetPerformanceCounter();
     frameStats_ = std::make_unique<FrameStats>();
@@ -606,11 +605,11 @@ bool Engine::step() {
             switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
             pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
         } else {
-            pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+            pendingBench_ = static_cast<TestBenchType>((static_cast<int>(run_->type()) + 1) % testBenchCount());
         }
     }
     if (options_.benchmark()) {
-        recordBenchmarkFrame({.bench          = static_cast<u32>(currentBench_),
+        recordBenchmarkFrame({.bench          = static_cast<u32>(run_->type()),
                               .frameMs        = measuredDt * 1000.0f,
                               .cpuMs          = toMs(Clock::now() - start - cost->wait),
                               .waitMs         = toMs(cost->wait),
@@ -686,8 +685,8 @@ void Engine::drainFrameReadbacks() {
     // the next frame holds the oldest one.
     for (u32 k = 0; k < METAL_FRAMES_IN_FLIGHT; ++k) {
         const u32 slot = static_cast<u32>((context_->frameIndex() + k) % METAL_FRAMES_IN_FLIGHT);
-        onSceneCounters(slot);
-        if (timestamps_) onFrameTimes(timestamps_->resolve(slot));
+        const auto rays = onSceneCounters(slot);
+        if (timestamps_) onFrameTimes(timestamps_->resolve(slot), rays);
     }
 }
 
@@ -713,33 +712,22 @@ void Engine::finishBenchmark() {
             exitCode_ = 1;
         }
     }
-    // OPT-0.4: work of the passes the cost model can price (CPU data of the
-    // last frame; the benches' scenes do not change their draw lists).
-    for (PassReport& unit : report.passes) {
-        for (const std::string& pass : unit.passes) {
-            PassWork w;
-            w.pass = pass;
+    for (auto& unit : report.passes) {
+        for (const auto& pass : unit.passes) {
+            const u64 pixels = u64(report.width) * report.height;
             if (pass == "Forward") {
-                // F5: the draws of the last frame: per bucket in off, the
-                // ICB's non-empty commands (GPU draw arguments) in on.
-                const ForwardWork f = sceneForwardWork(report.width, report.height);
-                w.draws     = f.draws;
-                w.instances = f.instances;
-                w.indices   = f.indices;
-                w.vertices  = f.vertices;
-                w.pixels    = f.pixels;
-                w.lights    = f.lights;
-            } else if (pass == "ImGui overlay" && ImGui::GetDrawData() != nullptr) {
-                const ImDrawData* d = ImGui::GetDrawData();
-                for (int i = 0; i < d->CmdListsCount; ++i) w.draws += static_cast<u64>(d->CmdLists[i]->CmdBuffer.Size);
-                w.instances = w.draws;
-                w.indices   = static_cast<u64>(d->TotalIdxCount);
-                w.vertices  = static_cast<u64>(d->TotalVtxCount);
-                w.pixels    = u64(report.width) * report.height;
-            } else {
-                continue;
+                const auto slot = (context_->frameIndex() + METAL_FRAMES_IN_FLIGHT - 1) % METAL_FRAMES_IN_FLIGHT;
+                const auto* args = options_.gpuDriven == GpuDrivenMode::On
+                    ? static_cast<const u32*>(renderer_->buffers().frame(slot).drawArgs->contents()) : nullptr;
+                unit.work.push_back(forwardWork(*gpuScene_, *store_, args, pixels, static_cast<u32>(lights_.size())));
+            } else if (pass == "ImGui overlay") {
+                const auto* data = ImGui::GetDrawData();
+                if (!data) continue;
+                u64 draws = 0;
+                for (int i = 0; i < data->CmdListsCount; ++i) draws += data->CmdLists[i]->CmdBuffer.Size;
+                unit.work.push_back({.pass = pass, .draws = draws, .instances = draws,
+                                     .indices = u64(data->TotalIdxCount), .vertices = u64(data->TotalVtxCount), .pixels = pixels});
             }
-            unit.work.push_back(w);
         }
     }
 
@@ -752,7 +740,7 @@ void Engine::finishBenchmark() {
 }
 
 void Engine::fillModuleReport(BenchReport& report) const {
-    report.bench  = activeBench_->getName();
+    report.bench  = run_->bench().getName();
     report.device = context_->gpuName();
     report.width  = context_->width();
     report.height = context_->height();
@@ -818,7 +806,7 @@ void Engine::fillModuleReport(BenchReport& report) const {
         h.physicalFamily        = context_->physicalFamilyName();
         h.memoryBytes           = context_->physicalMemoryBytes();
         h.effectiveCapabilities = context_->effectiveFamilyName();
-        if (options_.cullingScript && currentBench_ == TestBenchType::CullingViz)
+        if (options_.cullingScript && run_->type() == TestBenchType::CullingViz)
             h.preset = "culling-viz-f6-" + std::to_string(report.width) + "x" + std::to_string(report.height);
         h.validationScope   = "development";
         h.unverifiedDevices = {"physical Apple9 (M3)", "T0 base"};
@@ -837,7 +825,7 @@ void Engine::fillModuleReport(BenchReport& report) const {
                  : options_.visibility                         ? "visibility"
                  : options_.geometryPath == GeometryPath::Mesh ? "forward-mesh"
                                                                : "forward-indexed";
-        r.asset = activeBench_->assetSource();
+        r.asset = run_->bench().assetSource();
         r.materialBinning = options_.visibility && options_.materialBinning;
         if (visibility_) {
             r.binnedFrames = visibility_->binnedFrames();
@@ -1011,7 +999,7 @@ void Engine::handleShortcut(SDL_Scancode key) {
     const int bench = key - SDL_SCANCODE_1;
     if (bench >= 0 && bench < testBenchCount()) {
         const auto type = static_cast<TestBenchType>(bench);
-        if (type != currentBench_) pendingBench_ = type;
+        if (type != run_->type()) pendingBench_ = type;
     } else if (key == SDL_SCANCODE_ESCAPE) {
         running_ = false;
     } else if (key == SDL_SCANCODE_F1) {
@@ -1030,37 +1018,24 @@ void Engine::switchTestBench(TestBenchType type) {
     NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
     // F3: phases of the switch, recorded while measuring (hitch analysis).
     const Clock::time_point t0 = Clock::now();
-    const TestBenchType from = currentBench_;
-    const bool isSwitch = activeBench_ != nullptr; // not the initial load
+    const bool isSwitch = run_.has_value();
+    const auto from = isSwitch ? run_->type() : type;
     context_->waitIdle();
-    if (activeBench_) drainFrameReadbacks();
+    if (isSwitch) drainFrameReadbacks();
     if (rt_) rt_->clear();
     const Clock::time_point t1 = Clock::now();
 
-    activeBench_.reset();
+    run_.reset();
     ecs_->clear();
     gpuScene_->clear();
     // Textures belong to a bench; a fresh manager drops the previous set.
     textures_.reset();
     textures_ = std::make_unique<MetalTextureManager>(*context_, options_.debugRt > 0 || !options_.exportReference.empty());
 
-    currentBench_ = type;
     framesOnBench_ = 0;
-    benchUpdates_ = 0;
-    TestBenchParams benchParams;
-    benchParams.scenePath = options_.scenePath;
-    benchParams.corpusRig = {options_.corpusRig, options_.corpusYaw, options_.corpusPitch,
-                             static_cast<float>(std::max<u32>(context_->width(), 1)) / static_cast<float>(std::max<u32>(context_->height(), 1))};
-    benchParams.materialOverridesPath = options_.materialOverridesPath;
-    benchParams.terrainTexturesPath = options_.terrainTexturesPath;
-    benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
-    benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.runUpdates=options_.benchmark()?options_.warmup+options_.frames:0u;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
-    benchParams.million = options_.million;
-    benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
-    benchParams.cullingScript = options_.cullingScript;
-    activeBench_ = createTestBench(type, benchParams);
-    LOG_INFO("Switching to test bench: %s", activeBench_->getName());
-    activeBench_->setup(*ecs_, *gpuScene_, *textures_);
+    run_.emplace(type, options_, float(std::max(context_->width(), 1u)) / float(std::max(context_->height(), 1u)));
+    LOG_INFO("Switching to test bench: %s", run_->bench().getName());
+    run_->setup(*ecs_, *gpuScene_, *textures_);
     if (const u32 lights = unsupportedLights(*ecs_))
         LOG_WARN("%u lights use a hierarchy, a motion or a zero scale: they are lit from their local matrix, straight down if it has no direction", lights);
     const Clock::time_point t2 = Clock::now();
@@ -1113,7 +1088,6 @@ void Engine::switchTestBench(TestBenchType type) {
         const auto size = resolution_.extent({context_->width(), context_->height()}, presentedFrames_, options_);
         if (size.fitsHiZ()) captures_->reserveLinear(size.width, size.height);
     }
-    sceneTime_ = 0.0;
     const Clock::time_point t4 = Clock::now();
     // The previous bench's resources are unused now: free their heap ranges
     // and give back heaps that became empty.
@@ -1122,7 +1096,6 @@ void Engine::switchTestBench(TestBenchType type) {
     context_->commitResidency();
     const Clock::time_point t5 = Clock::now();
     logMemory();
-    aimCamera(activeBench_->getDefaultCamera());
     if (isSwitch && recorder_.started()) {
         SwitchRecord sw;
         sw.fromBench        = static_cast<u32>(from);
@@ -1215,21 +1188,6 @@ void Engine::fillMemoryInfo() {
     m.pressureEvents = pressure_->eventCount();
 }
 
-void Engine::aimCamera(const CameraSetup& setup) {
-    const glm::vec3 toTarget = setup.target - setup.position;
-    const glm::vec3 dir = glm::length(toTarget) > 1e-4f ? glm::normalize(toTarget) : glm::vec3(0, 0, -1);
-
-    orbitMode_ = setup.orbit;
-    if (setup.orbit) {
-        // Orbit yaw/pitch describe the direction from the target to the camera.
-        camera_->setOrbit(setup.target, setup.distance);
-        camera_->setYawPitch(glm::degrees(std::atan2(-dir.z, -dir.x)), glm::degrees(std::asin(-dir.y)));
-    } else {
-        camera_->setPosition(setup.position);
-        camera_->setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    }
-}
-
 void Engine::prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment) {
     shadows_->prepareFrame(*store_, lights_, frame);
     if (directLighting_) {
@@ -1289,106 +1247,21 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
 
     // --- Simulation -----------------------------------------------------------
     PH_ZONE("Frame");
-    // F6: a bench may script the camera (bench 7 --culling-script); a cut
-    // (teleport) resets the temporal history.
-    bool scriptedCut = false;
-    {
-        glm::vec3 pos{0.0f}, target{0.0f};
-        bool scripted = false;
-        if (options_.temporalScript) {
-            const double time = std::fmod(sceneTime_ + dt, 8.0);
-            const u32 phase = static_cast<u32>(time / 2.0);
-            scriptedCut = phase != static_cast<u32>(std::fmod(sceneTime_, 8.0) / 2.0);
-            auto base = activeBench_->getDefaultCamera();
-            if (currentBench_ == TestBenchType::SceneViewer) {
-                base.position = glm::vec3(-8.0f, 2.2f, 0.0f);
-                base.target = glm::vec3(8.0f, 2.2f, 0.0f);
-                base.orbit = false;
-            } else if (base.orbit)
-                base.position = base.target + glm::vec3(0, 2, base.distance);
-            pos = base.position;
-            target = base.target;
-            if (phase == 0)
-                pos.x += float(time) * 1.2f;
-            else if (phase == 1) {
-                pos += glm::vec3(3, 0.8f, 2);
-                pos.z += float(time - 2) * 0.7f;
-            } else if (phase == 2) {
-                pos += glm::vec3(-2, 0, 1);
-                target += glm::vec3(std::sin(float(time) * 5) * 2, 0, 0);
-            } else
-                pos.x += float(8 - time) * 0.8f;
-            scripted = true;
-        } else if (const auto shot = activeBench_->scriptedCamera(sceneTime_ + dt, benchUpdates_)) {
-            // The first update follows the reset of the scene.
-            scriptedCut = benchUpdates_ > 0 && activeBench_->scriptedCamera(sceneTime_, benchUpdates_ - 1)->index != shot->index;
-            pos = shot->position;
-            target = shot->target;
-            scripted = true;
-        }
-        if (scriptedCut)
-            viewHistory_.requestCut();
-        if (scripted) {
-            CameraSetup setup;
-            setup.position = pos;
-            setup.target   = target;
-            setup.orbit    = false;
-            aimCamera(setup);
-        } else if (orbitMode_) {
-            camera_->updateOrbit(*input_);
-        } else {
-            camera_->updateFPS(*input_, dt);
-        }
-        // F14.2/F14.3 camera controls: stateless per frame from the fixture's
-        // default aim (no accumulation), never on a scripted camera.
-        if (options_.cameraPitch || options_.cameraYawRate != 0 || options_.cameraAimSun) {
-            if (scripted)
-                throw std::invalid_argument("F14 camera controls require a non-scripted fixture camera");
-            const auto base = activeBench_->getDefaultCamera();
-            glm::vec3 dir = base.target - base.position;
-            dir = glm::length(dir) > 1e-6f ? glm::normalize(dir) : glm::vec3(0, 0, -1);
-            double yaw = std::atan2(double(dir.z), double(dir.x)), pitch = std::asin(std::clamp(double(dir.y), -1.0, 1.0));
-            if (options_.cameraAimSun) {
-                // The same clock the atmosphere samples this frame (scene time after this step).
-                DayNightSettings settings;
-                settings.dayLengthSeconds = options_.atmoDayLength;
-                settings.startDayFraction = double(options_.atmoStartHour) / 24;
-                DayNightClock clock(settings);
-                const auto sun = clock.sample(atmosphereClockSeconds(sceneTime_ + dt, presentedFrames_, options_.atmoDayLength,
-                                                                     options_.timeJumpEveryN, options_.atmoFreezeClock)).sunDirection;
-                yaw = std::atan2(sun.z, sun.x);
-                pitch = std::asin(std::clamp(sun.y, -1.0, 1.0)) + glm::radians(double(*options_.cameraAimSun));
-            } else if (options_.cameraPitch)
-                pitch = glm::radians(double(*options_.cameraPitch));
-            yaw += glm::radians(double(options_.cameraYawRate)) * (sceneTime_ + dt);
-            orbitMode_ = false;
-            camera_->setPosition(base.position);
-            camera_->setYawPitch(float(glm::degrees(yaw)), float(glm::degrees(std::clamp(pitch, -glm::radians(85.0), glm::radians(85.0)))));
-        }
-    }
-    camera_->setAspect(static_cast<float>(context_->width()) / static_cast<float>(std::max(context_->height(), 1u)));
-
+    const float aspect = float(context_->width()) / float(std::max(context_->height(), 1u));
+    const auto [step, cut] = run_->advance(*input_, dt, presentedFrames_, aspect);
+    if (cut) viewHistory_.requestCut();
     const Clock::time_point s0 = Clock::now();
     BenchEvents events;
     {
         PH_ZONE("Simulation");
-        events = activeBench_->update({.update          = benchUpdates_,
-                                       .before          = sceneTime_,
-                                       .now             = sceneTime_ + dt,
-                                       .dt              = dt,
-                                       .particleStep    = f16ParticleStep(),
-                                       .frame           = presentedFrames_,
-                                       .heldEdits       = store_->heldEditCount(),
-                                       .routedInstances = store_->rasterTransportInstances(),
-                                       .featureUnion    = store_->pipelineFeatureUnion()},
-                                      *ecs_);
+        events = run_->update(step, *ecs_, *store_, f16ParticleStep());
         noteF16ToggleTimeout(events.timedOutAfter); // a flip the wait bound released fails the run
         // A toggle is recorded like a switch with fromBench == toBench, so the hitch analysis applies unchanged
         // (tools/f16_activation_check.sh); a bench switch of this frame wins.
         if (events.toggled) // the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
         if (events.toggled && recorder_.started() && !pendingSwitch_) {
-            const u32 bench = static_cast<u32>(currentBench_);
+            const u32 bench = static_cast<u32>(run_->type());
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
         if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_, *store_)) {
@@ -1396,8 +1269,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             running_ = false;
         }
     }
-    sceneTime_ += dt;
-    ++benchUpdates_;
     const Clock::time_point s1 = Clock::now();
     // F5.1: O(changed) sync of the persistent scene, then the ECS change
     // lists are cleared (every component change of this frame is consumed).
@@ -1421,7 +1292,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         syncF16Particles(events.particlesPaused ? 0.0f : dt); // before ecs_->endFrame (the emitter table reads the ECS change lists)
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
-            const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
+            const double clock=atmosphereClockSeconds(step.now,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
             const auto physical=atmosphere_->prepareLighting(clock);
             std::erase_if(lights_,[](const auto& l){return l.type==LIGHT_DIRECTIONAL;});
             lights_.insert(lights_.begin(),physical.begin(),physical.end());
@@ -1479,7 +1350,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     }
     pipelines_->setFrame(frame.index); // the frame of report pipelines.lastFallbackFrame (closure attempt 7, WP EXCL)
     // F5: the slot's previous frame has completed: its scene counters.
-    onSceneCounters(frame.slot);
+    const auto rays = onSceneCounters(frame.slot);
     if (store_->stats().forcedFull) {
         // F16 closure (OIT5, eighth review): paced -- alternating drops make this every acquired frame; the total is logged at exit.
         // The first kReacquireFullLogs are all logged (the battery steps count up to 18 of them, OIT5.l).
@@ -1493,10 +1364,11 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const u32 viewIndex = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
     const bool scriptedReset = options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0;
     const glm::vec3 offset(float(viewIndex) * 2.0f, 0, 0);
-    if(options_.planetCameraHeight){auto position=camera_->getPosition();position.y=float(double(*options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);}
-    const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
-    const glm::mat4 unjittered = camera_->getProjection() * view;
-    const glm::vec3 camPos = camera_->getPosition() + offset;
+    run_->applyAltitude();
+    const auto& camera = run_->camera();
+    const glm::mat4 view = camera.getView() * glm::translate(glm::mat4(1), -offset);
+    const glm::mat4 unjittered = camera.getProjection() * view;
+    const glm::vec3 camPos = camera.getPosition() + offset;
     const auto size = resolution_.acquire({width, height}, presentedFrames_, options_, [this] { return context_->lastGpuMs(); });
     const auto [renderWidth, renderHeight] = size.render;
     if (!size.render.fitsHiZ())
@@ -1507,12 +1379,12 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     if(atmosphere_&&!options_.autoExposure)effectiveExposure*=std::clamp(std::exp2(-atmosphere_->exposureEv100()),1.0f/1024.0f,1024.0f);
     if (options_.exposureScript) {
         constexpr float factors[] = {0.25f, 1.0f, 4.0f, 1.0f};
-        effectiveExposure *= factors[static_cast<u32>(sceneTime_ * 2) % 4];
+        effectiveExposure *= factors[static_cast<u32>(step.now * 2) % 4];
     }
     const auto backing = size.backing();
     renderBackingWidth_ = backing.width;
     renderBackingHeight_ = backing.height;
-    const ViewHistory::Camera eye{camPos, camera_->getFront(), sceneTime_};
+    const ViewHistory::Camera eye{camPos, camera.getFront(), step.now};
     const auto history = viewHistory_.begin(viewIndex, eye,
                                             {.extent = {renderWidth, renderHeight, width, height},
                                              .scene = sceneEpoch_,
@@ -1553,7 +1425,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     constants.cameraPosition[0] = camPos.x;
     constants.cameraPosition[1] = camPos.y;
     constants.cameraPosition[2] = camPos.z;
-    constants.cameraPosition[3] = static_cast<float>(sceneTime_);
+    constants.cameraPosition[3] = static_cast<float>(step.now);
     constants.lightCount = static_cast<u32>(lights_.size());
     constants.debugMode  = static_cast<u32>(settings_.debugMode);
     constants.exposure = effectiveExposure;
@@ -1565,12 +1437,12 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
 
     // F5.2/F5.5: the motion table of this frame and the cull parameters.
     std::array<float, SCENE_MOTION_CLASSES * 2> motionSinCos;
-    motionSinCosTable(sceneTime_, motionSinCos.data());
+    motionSinCosTable(step.now, motionSinCos.data());
     u32 cullFlags = CULL_FLAG_FRUSTUM;
     if (options_.cullDistance > 0.0f) cullFlags |= CULL_FLAG_DISTANCE;
     if (options_.cullMinPixels > 0.0f) cullFlags |= CULL_FLAG_SIZE;
-    const GPUCullParams cullParams = makeCullParams(projected, camera_->getProjection()[1][1], renderHeight, camPos,
-                                                    camera_->getNear(), cullFlags, options_.cullDistance, options_.cullMinPixels,
+    const GPUCullParams cullParams = makeCullParams(projected, camera.getProjection()[1][1], renderHeight, camPos,
+                                                    camera.getNear(), cullFlags, options_.cullDistance, options_.cullMinPixels,
                                                     store_->slotCapacity());
     SceneRenderer::FrameParams sceneParams;
     sceneParams.slot         = frame.slot;
@@ -1607,7 +1479,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         mp.cull.cameraPosition[0] = camPos.x;
         mp.cull.cameraPosition[1] = camPos.y;
         mp.cull.cameraPosition[2] = camPos.z;
-        mp.cull.nearPlane         = camera_->getNear();
+        mp.cull.nearPlane         = camera.getNear();
         const auto& hiz = viewHistory_.get(viewIndex);
         std::memcpy(mp.prevViewProj, hiz.previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hiz.valid;
@@ -1628,8 +1500,8 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // as one more `manifest` input of shaders/material_classes.def.
         classManifestExported_ = true;
         matclass::Manifest manifest;
-        manifest.source = std::string("phosphor --export-class-manifest (") + activeBench_->getName() + ")";
-        manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + activeBench_->getName(), "app", *store_));
+        manifest.source = std::string("phosphor --export-class-manifest (") + run_->bench().getName() + ")";
+        manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + run_->bench().getName(), "app", *store_));
         if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
             LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
     }
@@ -1640,7 +1512,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             .height = renderHeight,
             .backingWidth = renderBackingWidth_,
             .backingHeight = renderBackingHeight_,
-            .nearPlane = camera_->getNear(),
+            .nearPlane = camera.getNear(),
             .defaultTextures = {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()}};
         if (useSkyBackground) resolve.background = sky.lighting.skyRadiance;
         visibility_->prepareFrame(resolve, *store_, temporal, constants, lights_);
@@ -1690,7 +1562,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         sf.motionSinCos = motionSinCos;
         sf.motionSinCosValid = true;
         sf.constants = constants;
-        sf.nearPlane = camera_->getNear();
+        sf.nearPlane = camera.getNear();
         std::memcpy(sf.unjitteredVP, &unjittered[0][0], sizeof(sf.unjitteredVP));
         sf.jitterPixels = {temporal.jitter[0], temporal.jitter[1]};
         prepareLighting(sf, sky.lighting);
@@ -1707,13 +1579,13 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
                                        .height = renderHeight};
     captures_->prepareFrame(observation,
                             {.constants = constants,
-                             .camera = *camera_,
+                             .camera = camera,
                              .eye = camPos,
                              .unjitteredViewProjection = unjittered,
-                             .time = sceneTime_,
+                             .time = step.now,
                              .sceneEpoch = sceneEpoch_,
                              .signalEpoch = surfaceEpochs_.signal(),
-                             .bench = *activeBench_,
+                             .bench = run_->bench(),
                              .store = *store_,
                              .lights = lights_,
                              .environment = sky.reference()});
@@ -1735,7 +1607,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     if (captures_->pngDue() && !options_.debugFlexiblePipelines) pipelines_->waitAllFinal();
 
     // F4.1: the slot's previous frame has completed: its GPU times.
-    if (timestamps_) onFrameTimes(timestamps_->beginFrame(frame.slot, frame.index));
+    if (timestamps_) onFrameTimes(timestamps_->beginFrame(frame.slot, frame.index), rays);
     captures_->beginGpuFrame(presentedFrames_, frame.index);
 
     if (graphDebug_) graphDebug_->beginFrame(frame.slot);
@@ -1781,25 +1653,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     slotFrame_[frame.slot] = frame.index;
     if (recorder_.started()) {
         const Clock::time_point s8 = Clock::now();
-        BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
-        ss.sim.push_back(toMs(s1 - s0));
-        ss.sceneSync.push_back(toMs(s2 - s1));
-        ss.prepare.push_back(toMs(s4 - s3));
-        ss.ui.push_back(toMs(s6 - s5));
-        ss.graph.push_back(toMs(s7 - s6));
-        ss.submit.push_back(toMs(s8 - s7));
-        ss.uploadBytes.push_back(static_cast<float>(sceneBytes));
-        const SceneSyncStats& st = store_->stats();
-        ss.deltaRecords.push_back(static_cast<float>(st.instanceRecords + st.materialRecords + st.nodeRecords +
-                                                     st.motionRecords));
-        ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
-        // F16 closure (OIT5, fifth review item 3): the sync's OWN structure change -- a forced full's override is none (its count
-        // is scene.forced_full_uploads); an unacquired sync's own change is counted in the unacquired branch.
-        if (st.ownStructure) ++ss.structureChanges;
-        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): scene.forced_full_uploads
-        // Sixth review item 5: scene.full_upload_frames -- the frame trace index of this frame and why it took the staging route.
-        if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
-            ss.fullUploadFrames.push_back({recorder_.frameCount(), wholeUpload});
+        recorder_.submitted(store_->stats(), {.sim = toMs(s1 - s0), .sync = toMs(s2 - s1), .prepare = toMs(s4 - s3),
+                                             .ui = toMs(s6 - s5), .graph = toMs(s7 - s6), .submit = toMs(s8 - s7),
+                                             .bytes = sceneBytes, .commands = lastCpuCommands_, .wholeUpload = wholeUpload});
     }
     const CheckFrame check{.scene = checkScene,
                            .rt = rtCheckFrame,
@@ -1827,37 +1683,10 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     return FrameCost{.wait = wait, .graphCompileMs = graphCompileMs};
 }
 
-void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
+void Engine::onFrameTimes(const GpuTimestamps::Resolved& r, std::optional<u32> rays) {
     if (!r.valid) return;
     tracyGpu_.emitFrame(r.startTicks, r.endTicks, r.units);
-    // Benchmark: only the measured frames enter the report; the window and
-    // Tracy see every frame.
-    if (recorder_.measured(r.frame) && rt_) {
-        float update = 0, probe = 0;
-        u32 updateParts = 0;
-        bool probeValid = false;
-        for (u32 unit = 0; unit < r.units && unit < recorder_.passTimings().unitCount(); ++unit) {
-            if (!r.unitValid[unit]) continue;
-            const auto& name = recorder_.passTimings().unitName(unit);
-            if (name == "RT instances" || name == "RT TLAS") {
-                update += r.ms[unit];
-                ++updateParts;
-            }
-            if (name.starts_with("RT probe ")) {
-                probe += r.ms[unit];
-                probeValid = true;
-            }
-        }
-        if (updateParts == 2) recorder_.rt.tlasMs.push_back(update);
-        // onSceneCounters took them when the frame completed, before its times.  The ring index does not depend on
-        // --frames-in-flight (MetalContext).
-        const u32 rays = rtRays_[r.frame % METAL_FRAMES_IN_FLIGHT];
-        if (probeValid && rays) {
-            recorder_.rt.probeMs.push_back(probe);
-            recorder_.rt.probeNsPerRay.push_back(probe * 1000000.0f / static_cast<float>(rays));
-        }
-    }
-    recorder_.addPassTimes(r.frame, r.ms, r.unitValid, r.spanMs);
+    recorder_.addPassTimes(r.frame, r.ms, r.unitValid, r.spanMs, rays);
     captures_->gpuFrameTime(r.frame, r.sumMs);
 }
 
@@ -1865,7 +1694,7 @@ void Engine::drawUi() {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
 
-    int bench = static_cast<int>(currentBench_);
+    int bench = static_cast<int>(run_->type());
     bool changed = false;
     UIPanels::drawTestBenchSelector(bench, changed);
     if (changed) pendingBench_ = static_cast<TestBenchType>(bench);
@@ -1915,7 +1744,7 @@ void Engine::drawUi() {
         sp.culledSize       = lastCounters_.culledSize;
         sp.drawCommands     = lastCounters_.drawCommands;
         sp.cpuCommands      = lastCpuCommands_; // the previous encoded frame
-        sp.deltaRecords     = st.instanceRecords + st.materialRecords + st.nodeRecords + st.motionRecords;
+        sp.deltaRecords     = st.deltaRecords();
         sp.structureChanges = recorder_.scene.structureChanges;
         sp.queueOverflow    = lastCounters_.queueOverflow;
         sp.uploadBytes      = st.uploadBytes;
@@ -1928,17 +1757,14 @@ void Engine::drawUi() {
     ImGui::Render();
 }
 
-void Engine::onSceneCounters(u32 slot) {
-    if (slotFrame_[slot] == ~0ull) return;
+std::optional<u32> Engine::onSceneCounters(u32 slot) {
+    if (slotFrame_[slot] == ~0ull) return std::nullopt;
     const bool measured = recorder_.measured(slotFrame_[slot]);
-    if (rt_) {
-        const GPURtCounters c = rt_->counters(slot);
-        rtRays_[slot] = c.rays;
-        if (measured) {
-            recorder_.rt.probeRays += c.rays;
-            recorder_.rt.alphaTests += c.alphaTests;
-            recorder_.rt.opaqueAlphaTests += c.opaqueAlphaTests;
-        }
+    std::optional<u32> rays;
+    if (rt_ && measured) {
+        const auto counters = rt_->counters(slot);
+        recorder_.sampleRt(counters);
+        rays = counters.rays;
     }
     captures_->slotCompleted(slot);
     if (!checks_->slotCompleted(slot, slotFrame_[slot])) exitCode_ = 1;
@@ -1947,36 +1773,10 @@ void Engine::onSceneCounters(u32 slot) {
     if (mesh_) {
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
-        if (measured) {
-            const GPUMeshletCounters c = mesh_->counters(slot);
-            BenchmarkRecorder::MeshletSamples& ms = recorder_.meshlets;
-            ms.candidates.push_back(static_cast<float>(c.candidates));
-            ms.drawnA.push_back(static_cast<float>(c.drawnA));
-            ms.frustum.push_back(static_cast<float>(c.frustum));
-            ms.cone.push_back(static_cast<float>(c.cone));
-            ms.historyRejected.push_back(static_cast<float>(c.historyRejected));
-            ms.drawnB.push_back(static_cast<float>(c.drawnB));
-            ms.occludedB.push_back(static_cast<float>(c.occludedB));
-            ms.primitives.push_back(static_cast<float>(c.primitivesA + c.primitivesB));
-            // Without the triangle cull every triangle of a drawn meshlet is emitted.
-            ms.emitted.push_back(static_cast<float>(options_.meshletTriangleCull ? c.emitted : c.primitivesA + c.primitivesB));
-            ms.sizeCulled.push_back(static_cast<float>(c.sizeCulled));
-            overflowed = c.overflow != 0u;
-            if (overflowed) ++ms.overflowFrames;
-        }
+        if (measured) overflowed = recorder_.sampleMeshlets(mesh_->counters(slot), options_.meshletTriangleCull);
     }
     if (measured) {
-        BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
-        const bool on = options_.gpuDriven == GpuDrivenMode::On;
-        // Off draws every live instance with one CPU draw per bucket.
-        ss.visible.push_back(static_cast<float>(on ? lastCounters_.visible : store_->instanceCount()));
-        ss.culledFrustum.push_back(static_cast<float>(lastCounters_.culledFrustum));
-        ss.culledDistance.push_back(static_cast<float>(lastCounters_.culledDistance));
-        ss.culledSize.push_back(static_cast<float>(lastCounters_.culledSize));
-        u32 offDraws = 0;
-        for (const SceneBucket& b : store_->buckets()) offDraws += b.count > 0 ? 1u : 0u;
-        ss.drawCommands.push_back(static_cast<float>(on ? lastCounters_.drawCommands : offDraws));
-        ss.queueOverflow = std::max(ss.queueOverflow, lastCounters_.queueOverflow);
+        recorder_.sampleScene(*store_, lastCounters_, options_.gpuDriven);
         // F16 ticket 03: GpuMemory per category (CPU reads of the eight counters, no GPU access).
         for (u32 category = 0; category < MEMORY_CATEGORY_COUNT; ++category) {
             const GpuMemory::CategoryStats& stats = context_->memory().stats(static_cast<MemoryCategory>(category));
@@ -1987,33 +1787,7 @@ void Engine::onSceneCounters(u32 slot) {
     consumeF16Decals(slot, overflowed);
     consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
     slotFrame_[slot] = ~0ull;
-}
-
-ForwardWork Engine::sceneForwardWork(u32 width, u32 height) const {
-    ForwardWork w;
-    const auto& infos = gpuScene_->meshInfos();
-    const u64 totalVertices = gpuScene_->vertices().size();
-    const auto buckets = store_->buckets();
-    const bool on = options_.gpuDriven == GpuDrivenMode::On;
-    // On: the instance counts the GPU wrote for the last frame's commands.
-    const u32 lastSlot = static_cast<u32>((context_->frameIndex() + METAL_FRAMES_IN_FLIGHT - 1) % METAL_FRAMES_IN_FLIGHT);
-    const auto* args = on ? static_cast<const u32*>(renderer_->buffers().frame(lastSlot).drawArgs->contents()) : nullptr;
-    for (size_t i = 0; i < buckets.size(); ++i) {
-        const SceneBucket& b = buckets[i];
-        if (b.mesh >= infos.size() || infos[b.mesh].indexCount == 0) continue;
-        const u64 instances = on ? args[2 * b.command] : b.count;
-        if (instances == 0) continue;
-        const GPUMeshInfo& info = infos[b.mesh];
-        const u64 end = b.mesh + 1 < infos.size() ? infos[b.mesh + 1].vertexOffset : totalVertices;
-        const u64 meshVertices = end > info.vertexOffset ? end - info.vertexOffset : 0;
-        ++w.draws;
-        w.instances += instances;
-        w.indices += u64(info.indexCount) * instances;
-        w.vertices += meshVertices * instances;
-    }
-    w.pixels = u64(width) * height;
-    w.lights = static_cast<u32>(lights_.size());
-    return w;
+    return rays;
 }
 
 float Engine::prepareGraph(RenderResolution::Size size, MTL::PixelFormat format) {

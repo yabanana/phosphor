@@ -1,4 +1,10 @@
 #include "diagnostics/benchmark_recorder.h"
+#include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
+#include "renderer/gpu_scene.h"
+#include "scene/ecs.h"
+#include "scene/scene_builder.h"
+#include "scene/procedural.h"
 #include "rendergraph/render_graph.h"
 #include "rendergraph/timing_plan.h"
 
@@ -293,4 +299,98 @@ TEST_CASE("RF 71: the report lines of the end of a run") {
           "MESHLET path mesh cull two-phase hiz compute cook 64/124 | meshlets 1 capacity 2 | candidates 3 | A drawn 4 "
           "frustum 5 cone 6 size 7 history 8 | B drawn 9 occluded 10 | primitives 11 emitted 12 | overflow frames 13 | "
           "history resets 14 | device Apple M5 Max (apple10) effective apple9");
+}
+
+TEST_CASE("recorder: submitted samples distinguish forced uploads and actual structure changes") {
+    BenchmarkRecorder r;
+    begin(r, 10, 2);
+    SceneSyncStats sync{};
+    sync.structure = sync.forcedFull = true;
+    sync.extensionRecords = 9;
+    sync.instanceRecords = 2;
+    sync.motionRecords = 1;
+    r.submitted(sync, {.sim = 1, .sync = 2, .prepare = 3, .ui = 4, .graph = 5, .submit = 6,
+                       .bytes = 77, .commands = 11, .wholeUpload = WholeUploadForced});
+    r.addFrame({}, std::nullopt);
+    sync.ownStructure = true;
+    sync.forcedFull = false;
+    r.submitted(sync, {.wholeUpload = WholeUploadRealloc});
+    r.addFrame({}, std::nullopt);
+    BenchReport report;
+    CHECK_FALSE(r.close(report, {}).has_value());
+    CHECK(report.scene.structureChanges == 1);
+    CHECK(report.scene.forcedFullUploads == 1);
+    CHECK(report.scene.deltaRecords.mean == 3);
+    CHECK(report.scene.uploadBytes.mean == 38.5f);
+    CHECK(report.scene.cpuCommands.mean == 5.5f);
+    REQUIRE(report.scene.fullUploadFrames.size() == 2);
+    CHECK(report.scene.fullUploadFrames[0].frame == 0);
+    CHECK(report.scene.fullUploadFrames[0].reasons == WholeUploadForced);
+    CHECK(report.scene.fullUploadFrames[1].frame == 1);
+    CHECK(report.scene.fullUploadFrames[1].reasons == WholeUploadRealloc);
+    BenchmarkRecorder full;
+    begin(full, 0, 1);
+    full.scene.fullUploadFrames.resize(full.scene.fullUploadFrames.capacity());
+    const auto before = g_allocs.load();
+    g_countAllocs.store(true);
+    full.submitted(sync, {.wholeUpload = WholeUploadRealloc});
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == before);
+}
+
+TEST_CASE("recorder: GPU completion selects the right draw counts, face culling and overflow") {
+    BenchmarkRecorder r;
+    begin(r, 0, 1);
+    const SceneStore store;
+    GPUSceneCounters scene{};
+    scene.visible = 13;
+    scene.drawCommands = 7;
+    scene.queueOverflow = 2;
+    GPUMeshletCounters mesh{};
+    mesh.primitivesA = 41;
+    mesh.primitivesB = 7;
+    mesh.emitted = 17;
+    mesh.overflow = 1;
+    bool gpu = false;
+    SUBCASE("indirect") { gpu = true; }
+    SUBCASE("CPU") {}
+    r.sampleScene(store, scene, gpu ? GpuDrivenMode::On : GpuDrivenMode::Off);
+    CHECK(r.sampleMeshlets(mesh, gpu));
+    BenchReport report;
+    CHECK_FALSE(r.close(report, {}).has_value());
+    CHECK(report.scene.visible.mean == (gpu ? 13 : 0));
+    CHECK(report.scene.drawCommands.mean == (gpu ? 7 : 0));
+    CHECK(report.scene.queueOverflow == 2);
+    CHECK(report.meshlets.primitives.mean == 48);
+    CHECK(report.meshlets.emitted.mean == (gpu ? 17 : 48));
+    CHECK(report.meshlets.overflowFrames == 1);
+}
+
+TEST_CASE("recorder: RT times require the measured slot, valid update pair and nonzero ray count") {
+    BenchmarkRecorder r;
+    rg::TimingPlan plan;
+    for (const char* name : {"RT instances", "Forward", "RT TLAS", "RT probe primary", "RT probe indirect"}) {
+        rg::TimedUnit unit;
+        unit.name = name;
+        plan.units.push_back(unit);
+    }
+    r.configurePasses(plan, {});
+    begin(r, 7, 3);
+    const float ms[]{2, 100, 4, 5, 6};
+    bool valid[]{true, true, true, true, true};
+    r.addPassTimes(6, ms, valid, 117, 1); // warmup
+    r.addPassTimes(7, ms, valid, 117, 500);
+    valid[0] = valid[3] = false;
+    r.addPassTimes(8, ms, valid, 117, 0);
+    r.addPassTimes(9, ms, valid, 117, 300);
+    r.sampleRt({.rays = 800, .alphaTests = 3, .opaqueAlphaTests = 2});
+    BenchReport report;
+    CHECK_FALSE(r.close(report, {}).has_value());
+    CHECK(report.rt.tlasUpdateMs.mean == 6);
+    CHECK(report.rt.probeMs.mean == 8.5f);
+    CHECK(report.rt.probeNsPerRay.mean == 21000);
+    CHECK(report.rt.probeRays == 800);
+    CHECK(report.rt.alphaTests == 3);
+    CHECK(report.rt.opaqueAlphaTests == 2);
+    CHECK(r.passTimings().rolling(1).samples == 4);
 }

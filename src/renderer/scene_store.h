@@ -122,6 +122,9 @@ struct SceneSyncStats {
     bool ownStructure = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
 
+    /// The report and panel count scene deltas separately from extension uploads.
+    [[nodiscard]] u32 deltaRecords() const { return instanceRecords + materialRecords + nodeRecords + motionRecords; }
+
     /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full
     /// buffer, structure, the motion-parent queue or dirty roots.  An unacquired iteration requests the next full upload only
     /// then: a static scene behind a hidden window never forces one (no structure change, no history reset).
