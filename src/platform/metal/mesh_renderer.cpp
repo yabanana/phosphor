@@ -13,6 +13,7 @@
 #include "platform/metal/render_state_tracker.h"
 #include "platform/metal/scene_renderer.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/mesh_upload.h"
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/meshlet_layout.h"
@@ -177,14 +178,14 @@ bool MeshRenderer::ready() const {
 }
 
 MTL::Buffer* MeshRenderer::privateBuffer(const void* data, size_t size, const char* label) {
-    size = std::max<size_t>(size, 16);
+    const MeshUpload upload{data, size};
+    const size_t capacity = upload.capacity();
     MTL::Buffer* buffer =
-        context_.memory().newBuffer(size, MTL::ResourceStorageModePrivate, MemoryCategory::Geometry, label);
-    const UploadRing::Slice staging = context_.stagingAllocate(size);
-    std::memset(staging.cpu, 0, size);
-    if (data) std::memcpy(staging.cpu, data, size);
-    context_.enqueueUpload([staging, buffer, size](MTL4::ComputeCommandEncoder* enc) {
-        enc->copyFromBuffer(staging.buffer, staging.offset, buffer, 0, size);
+        context_.memory().newBuffer(capacity, MTL::ResourceStorageModePrivate, MemoryCategory::Geometry, label);
+    const UploadRing::Slice staging = context_.stagingAllocate(capacity);
+    upload.stage(staging.cpu);
+    context_.enqueueUpload([staging, buffer, capacity](MTL4::ComputeCommandEncoder* enc) {
+        enc->copyFromBuffer(staging.buffer, staging.offset, buffer, 0, capacity);
     });
     return buffer;
 }
