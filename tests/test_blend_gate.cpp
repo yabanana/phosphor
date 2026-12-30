@@ -1147,7 +1147,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(eachOnce(damage(answers, "&&shadows_->coverageMapPrewarmed()", ""), ownerAnswers()));
     CHECK_FALSE(eachOnce(damage(answers, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion"), ownerAnswers()));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
     // The apply frame's switch never replaces one the frame already carries and needs a run-time activation; the toggle alone lists.
     CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_)recorder_.activated(", "recorder_.activated("), frameOrder()));

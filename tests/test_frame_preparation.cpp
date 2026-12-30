@@ -132,7 +132,7 @@ TEST_CASE("frame preparation: the resolution script also determines the capture 
 }
 
 TEST_CASE("frame preparation: graph identity distinguishes render and drawable even with equal backing") {
-    using Size = RenderResolution::Size;
+    using Size = RenderSize;
     const Size native{{1280, 720}, {1280, 720}};
     const Size reduced{{1280, 720}, {640, 360}};
     const Size reference{{640, 360}, {1280, 720}};
@@ -159,4 +159,15 @@ TEST_CASE("frame preparation: parsed resolution controls activate post and agree
     CHECK(first.render.height == 675);
     CHECK(first.drawable.width == 1920);
     CHECK(first.backing() == first.drawable);
+}
+
+TEST_CASE("frame preparation: decals sync before the first graph and reuse the last acquired capacity on drops") {
+    using Size = RenderSize;
+    using Extent = RenderSize::Extent;
+    CHECK(Size{}.decalCapacity({17, 0}, 0) == Extent{32, 32});
+    CHECK(Size{}.decalCapacity({641, 481}, 2) == Extent{1282, 962});
+    const Size submitted{{640, 480}, {1280, 960}};
+    CHECK(submitted.decalCapacity({1024, 600}, 1) == Extent{1280, 960});
+    const Size reduced{{640, 480}, {320, 240}};
+    CHECK(reduced.decalCapacity({1024, 600}, 2) == Extent{640, 480});
 }

@@ -82,16 +82,14 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
-    /// F16 closure (OIT5, eighth review): "Scene sync: whole scene mirror uploaded ..." lines logged before only powers of two are
-    /// (logOccurrence); the battery steps count up to 18 of them (OIT5.l).
-    static constexpr u64 kReacquireFullLogs = 32;
-
     void run();
 
     /// Process exit code: non-zero when a self-test (--memory-stress) failed.
     [[nodiscard]] int exitCode() const { return exitCode_; }
 
 private:
+    static constexpr u64 kReacquireFullLogs = 32; // Then log only powers of two.
+
     void processEvents();
     void injectSyntheticInput();
     void handleShortcut(SDL_Scancode key);
@@ -100,123 +98,63 @@ private:
     void fillMemoryInfo();
     void handleMemoryPressure();
     // F16 section: oit begin
-    /// F16 ticket 07: --debug-imageblock N. After the start-up pipeline wait: the CPU compile of the probe declaration, then the probe's
-    /// pipeline requests.
     void initF16Oit();
-    /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
     [[nodiscard]] bool finishF16Oit();
-    /// F16.46 (WP EXCL review): after the bench's update: a flip that ActivationToggleWaitBound released (`waited` > 0) prints
-    /// `ACTIVATION RIG TIMEOUT key=<scenario> held=<waited> frame=<F>` and sets the exit code 1.
     void noteF16ToggleTimeout(u32 waited);
-    /// F16.46: at the end of the run: a flip still due prints the same line with `(the run ended)`; false = exit 1.
     [[nodiscard]] bool finishF16ActivationToggle();
-    /// F16 ticket 06: once per loaded scene, after the store's load sync: warns when blended materials will be drawn opaque.
     void warnF16OpaqueBlend();
-    /// F16 ticket 08: after the scene load (mesh path loaded): requests the transparent candidate kernels and waits for them when the scene declares a blended material.
     void loadF16TransparentList();
-    /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
+    // Request the list before mesh preparation. Use the actual list bits and temporal mip bias for transparency.
     [[nodiscard]] bool prepareF16TransparentList(const TransparentListFacts& facts);
-    /// F16 ticket 09a: per frame before the graph key: requests the pipelines of a declared scene and updates the Transparency module's presence and parameters.
-    /// F16.43: `mipBias` is the frame's GPUTemporalParams::mipBias (the value prepareF16Decals takes), the lit fragments' derivative footprint.
-    /// `toggled`: a bench toggle was taken by this frame's simulation.
-    void prepareF16Transparency(const TransparentListFacts& list, bool toggled, u32 renderWidth, u32 renderHeight, float mipBias);
-    /// F16 ticket 09a: from declareFrameGraph, after the particle passes: adds the Transparency passes while present and replaces the visibility colour.
+    void prepareF16Transparency(const TransparentListFacts& list, bool toggled, RenderSize size, float mipBias);
     void addF16TransparencyPasses();
-    /// F16 ticket 09a: when the report is filled: the Transparency module's pass_present, deferred_frames_total, rows and tile size.
     void fillF16OitReport(BenchReport& report) const;
-    /// F16 ticket 10: every frame before the graph executes: the Transparency module zeroes and binds the frame slot's
-    /// counters while the pass is present.
-    void bindF16Transparency(u32 slot);
-    /// F16 ticket 10: when a frame slot's frame has completed (onSceneCounters): that frame's covered / overflow pixel
-    /// counts.
-    void consumeF16Transparency(u32 slot);
-    /// The two halves of this sync's gate, from what the owners of the pipelines answer.
+
     [[nodiscard]] SyncGates syncGates();
-    /// Requests (never serves, never waits for) every union-keyed pipeline the owners serve for the pipeline union `target` and returns
-    /// whether each is ready: final, failed or usable under --debug-flexible-pipelines.  `transmissionWaiting` collects the
-    /// transmission-dependent kernels found not ready (union_owners::WAIT_*).
+    // Request all union owners without serving or waiting. Report the transmission kernels still waiting.
     bool f16UnionOwnersReady(u32 target, u32* transmissionWaiting = nullptr);
-    /// The owners' term of both halves: whether the union-keyed pipelines of a frame at the `target` union are ready.  Counts a
-    /// union that moves; true without asking under the control union-unwaited.
     bool unionOwnersCover(u32 current, u32 target);
-    /// F16.46 (WP UNION): after the sync, the requests of f16UnionOwnersReady for a held delta that moves the union (none under the
-    /// control), so the compiles start on the frame that holds it.
     void prewarmF16UnionOwners(const TransparentListFacts& facts);
-    /// The per-frame SceneStore::sync under its gate: a held delta applies only once the pipelines its frames bind are final.
     void syncScene();
-    /// F16 closure (OIT5, third review item 1): --debug-drop-drawable N: true for one loop iteration before every N-th produced frame
-    /// (that iteration's beginFrame is treated as unacquired, as with a hidden or occluded window).
     bool debugDropDrawable();
-    /// F16 ticket 22: after the lane's run-time requests: when they allocated since `before`, the frame is marked (its whole-frame
-    /// allocations are listed); `structureChange` also counts a measured structure change.
+    // Track allocations from sync until the next iteration, including a failed acquisition.
     void noteF16ActivationAllocations(u64 before, bool structureChange);
-    /// Prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its syncScene, when
-    /// non-zero), counts them, and starts the next frame's window.
     void flushF16ActivationFrame();
     // F16 section: oit end
+
     // F16 section: particles begin
-    /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the
-    /// visibility path exist; after PipelineCache::startupDone().
     void initF16Particles();
-    /// Scene load (GPU idle): the table and clocks restart, the module activates when the scene holds an emitter.
     void loadF16Particles();
-    /// The number of particle steps executed so far (ticket 30 rule 6), handed to the bench before its update.
     [[nodiscard]] u64 f16ParticleStep() const;
-    /// After the scene sync, before ECS::endFrame(): activation on the first emitter, the emitter table, the step clock; a lost step exits 1.
-    void syncF16Particles(float dt);
-    /// After context_->beginFrame(): the slot's counters header, the emitter table and the step constants (only while the pass is present).
-    void prepareF16Particles(u32 slot, u64 frameIndex);
-    /// F16 ticket 32: hands the frame's FrameConstants::view and the camera near plane to the particle module (the order's view source).
-    void setF16ParticleView(const FrameConstants& constants);
-    /// F16 ticket 35a: before prepareF16Particles, the frame's lights, the declared environment and the scene's slot capacity (the lighting
-    /// words of the step constants while a lit emitter exists).
-    void prepareF16ParticleLighting(const GiEnvironment& environment);
-    /// F16 ticket 35b: this frame's sync found an EMITTER_FLAG_LIT emitter (ParticlePasses::litScene()): engine.cpp evaluates the declared
-    /// environment for prepareF16ParticleLighting only then.
-    [[nodiscard]] bool f16ParticleLightingWanted() const;
-    /// Binds the physical buffers of the "Particle step" pass (only while present).
-    void bindF16Particles();
-    /// F16 ticket 34: before the overlays' prepareFrame, hands the module the matrix the opaque depth was rendered with (jittered), the active
-    /// region and whether the guide normal exists.
-    void prepareF16ParticleCollision(const FrameConstants& constants, u32 renderWidth, u32 renderHeight);
-    /// Adds the "Particle step" pass to the frame graph while present (R20); called from declareFrameGraph.
+    void syncF16Particles(float dt); // Reads ECS edits before endFrame.
     void addF16ParticlePasses();
-    /// The counters of the slot's previous frame; a step the GPU did not write exits 1.
     void consumeF16Particles(u32 slot);
-    /// The six run totals of the particles report object.
     void fillF16ParticleReport(ParticlesReport& report) const;
     // F16 section: particles end
+
     // F16 section: decals begin
-    /// F16 ticket 37: constructs the decal module (no allocation, no pipeline request) on the visibility path with `--decals on` and without
-    /// `--tile-resolve` / `--adaptive-shading`; after PipelineCache::startupDone().
     void initF16Decals();
-    /// Scene load (GPU idle): the decal table is rebuilt, the module activates when it has a row.
     void loadF16Decals();
-    /// After the scene sync: the decal table; activates at the first row (a counted structure change).
     void syncF16Decals();
-    /// After context_->beginFrame(), before SceneRenderer::prepareFrame: presence, the rows and the frame block; sets constants.decalFrame.
-    void prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWidth, u32 renderHeight, float mipBias);
-    /// Binds the physical buffers of the "Decal tile mask" pass (only while present).
-    void bindF16Decals();
-    /// Adds the "Decal tile mask" pass (and the snapshot with --debug-decals) to the frame graph while present (R20); called from declareFrameGraph.
+    // Write constants.decalFrame after acquisition and before SceneRenderer uploads the frame.
+    void prepareF16Decals(FrameConstants& constants, u32 slot, RenderSize size, float mipBias);
     void addF16DecalPasses();
-    /// The counter of the slot's previous frame (tiles_touched_last); `overflowed`: it was measured and its meshlet lists overflowed.
-    void consumeF16Decals(u32 slot, bool overflowed);
-    /// The seven run totals of the decals report object.
+    void consumeF16Decals(u32 slot, bool overflowed); // Overflow of a measured slot's meshlet lists.
     void fillF16DecalReport(DecalsReport& report) const;
     // F16 section: decals end
+
     /// What one presented frame reports to the iteration that produced it.
     struct FrameCost {
         std::chrono::steady_clock::duration wait; // blocked on the frame slot and the drawable
         float graphCompileMs;
     };
     /// Simulate and render one frame; nothing if none was presented.
-    [[nodiscard]] std::optional<FrameCost> frame(float dt);
+    [[nodiscard]] std::optional<FrameCost> frame(float measuredDt);
     void prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment);
     /// One iteration of the main loop; false when the run is over.
     bool step();
     /// Read the prepared modules' versions. Return zero on reuse, or the compilation time in ms.
-    [[nodiscard]] float prepareGraph(RenderResolution::Size size, MTL::PixelFormat format);
+    [[nodiscard]] float prepareGraph(RenderSize size, MTL::PixelFormat format);
     void buildFrameGraph();
     /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.  `opaque`: the colour before the
     /// transparent work, which the visibility renderer no longer names.
@@ -271,14 +209,9 @@ private:
     std::unique_ptr<ReflectionPasses> reflections_;
     std::unique_ptr<AtmospherePasses> atmosphere_;
     // F16 section: glass begin
-    // Declared after context_ and pipelines_ (an exception later in the constructor destroys it first).
-    /// F16 ticket 23b: after the start-up pipeline wait; creates the (empty) depth copy module whenever the visibility path exists.
     void initF16Glass();
-    /// Once per frame before the graph key: the consumer mask, the R20 presence and the check frame of the depth copy; ticket 23: the
-    /// pyramid's request, presence and level parameters at the logical render size renderWidth x renderHeight.
-    void prepareF16Glass(u32 renderWidth, u32 renderHeight);
-    /// Adds the glass lane's passes, first in the F16 block of declareFrameGraph; `meshletDepth` is the depth version returned by
-    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Then the pyramid of the opaque colour.
+    // The depth copy uses the backing extent. The colour pyramid covers only the rendered region.
+    void prepareF16Glass(RenderSize size);
     void addF16GlassPasses(rg::TextureRef meshletDepth);
     void fillF16GlassReport(BenchReport& report) const;
     std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
@@ -289,7 +222,6 @@ private:
     u64 sceneEpoch_ = 0;
     SceneLighting sceneLighting_;
     RenderResolution resolution_;
-    u32 renderBackingWidth_ = 0, renderBackingHeight_ = 0;
     DisplayOutputInfo display_;
     std::unique_ptr<MetalTextureManager> textures_;
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
@@ -359,7 +291,7 @@ private:
     // Render graph of the frame (F2), rebuilt only when its key changes.  The key holds every condition a declaration reads that
     // can change during a run; its fields have no defaults, so that one left out of the initialiser is a compile error.
     struct GraphKey {
-        RenderResolution::Size size;
+        RenderSize size;
         OverlayMode overlay;
         u64  sceneBuffers;
         u64  meshletBuffers;

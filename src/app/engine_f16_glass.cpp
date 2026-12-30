@@ -37,7 +37,7 @@ void Engine::initF16Glass() {
         LOG_INFO("F16 TEST --debug-route-depth-unheld: routed volumes do not wait for the opaque depth copy (R20's deferral covers its compile)");
 }
 
-void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
+void Engine::prepareF16Glass(RenderSize size) {
     if (!depthCopy_) return;
     u32 consumers = 0;
     if (options_.debugOpaqueDepth != 0) consumers |= OpaqueDepthCopy::Debug;
@@ -47,7 +47,8 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     if (store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // a routed volume reads the copy
     if (store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // a routed liquid reads the copy for its path length
     depthCopy_->setConsumers(consumers);
-    depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, isCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
+    const auto backing = size.backing();
+    depthCopy_->prepareFrame(backing.width, backing.height, isCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)
     // A routed raster-transport instance samples the pyramid.
     opaquePyramid_->setRequested(options_.debugOpaquePyramid || store_->rasterTransportInstances() > 0u);
@@ -56,7 +57,7 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     // A held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for (not under the TEST
     // --debug-route-depth-unheld, whose half does not wait for it: the copy's first consumer frame requests it).
     if (!options_.debugRouteDepthUnheld && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
-    opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
+    opaquePyramid_->prepareFrame(size.render.width, size.render.height, options_.debugOpaquePyramidCorrupt);
 }
 
 void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {

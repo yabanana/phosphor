@@ -184,7 +184,7 @@ bool Engine::prepareF16TransparentList(const TransparentListFacts& facts) {
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
-void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggled, u32 renderWidth, u32 renderHeight, float mipBias) {
+void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggled, RenderSize size, float mipBias) {
     if (!transparency_) return;
     const bool held = store_->heldEditCount() > 0u;
     transparency_->noteHeldFrame(held);
@@ -219,10 +219,11 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_->transparentFrameBits() != 0u;
     TransparencyFrameParams params;
-    params.width = renderBackingWidth_;
-    params.height = renderBackingHeight_;
-    params.regionWidth = renderWidth;
-    params.regionHeight = renderHeight;
+    const auto backing = size.backing();
+    params.width = backing.width;
+    params.height = backing.height;
+    params.regionWidth = size.render.width;
+    params.regionHeight = size.render.height;
     params.sceneEpoch = sceneEpoch_;       // F16 closure (20b): the lag switch's reset rule (a new scene, a shader generation, a history cut)
     params.frameIndex = presentedFrames_;  // F16 closure (20b): the report's lag_resets
     params.debugMode = static_cast<u32>(options_.oitDebug);
@@ -254,7 +255,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     // prepareF16Decals): PostProcessor::prepareFrame's value, 0 without post.
     params.mipBias = mipBias;
     // F16.43 decision C: the coverage footprint of this frame's opaque alpha test (MeshRenderer's visibility_alpha_lit_* with lighting
-    // receivers, visibility_alpha_* with legacy lighting), from the predicate engine.cpp hands MeshRenderer::Options.
+    // receivers, visibility_alpha_* with legacy lighting), using the same predicate as MeshRenderer.
     params.explicitFootprint = opaqueLightingReceivers(options_);
     const u64 version = transparency_->version();
     transparency_->prepareFrame(facts, params);
@@ -310,16 +311,6 @@ void Engine::fillF16OitReport(BenchReport& report) const {
         report.transparency.orderShortfallFrames     = mesh_->transparentOrderShortFrames();
         report.transparency.orderShortfallFirstFrame = mesh_->transparentOrderShortFirstFrame();
     }
-}
-
-void Engine::bindF16Transparency(u32 slot) {
-    // F16 ticket 10: every frame, present or not (a slot without the pass is marked not counted).
-    if (transparency_) transparency_->bindFrame(*graphExecutor_, slot);
-}
-
-void Engine::consumeF16Transparency(u32 slot) {
-    // F16 ticket 10: the slot's frame has completed: its covered / overflow pixel counts.
-    if (transparency_) transparency_->consume(slot);
 }
 
 SyncGates Engine::syncGates() {

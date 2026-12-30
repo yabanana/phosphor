@@ -383,9 +383,9 @@ TEST_CASE("F16.43: the parameter word carries the frame's mipBias at offset 140"
 TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF16Transparency, as to prepareF16Decals") {
     const std::string frame = codeOf("src/app/engine.cpp");
     const std::string body  = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
-                                        "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
-    CHECK(countOf(frame, "prepareF16Decals(constants,frame.slot,renderWidth,renderHeight,temporal.mipBias);") == 1);
-    CHECK(countOf(frame, "prepareF16Transparency(transparent,events.toggled,renderWidth,renderHeight,temporal.mipBias);") == 1);
+                                        "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
+    CHECK(countOf(frame, "prepareF16Decals(constants,frame.slot,size,temporal.mipBias);") == 1);
+    CHECK(countOf(frame, "prepareF16Transparency(transparent,events.toggled,size,temporal.mipBias);") == 1);
     CHECK_FALSE(body.empty());
     CHECK(countOf(body, "params.mipBias=mipBias;") == 1);
     CHECK(countOf(body, "mipBias()") == 0); // no read of PostProcessor::mipBias: no dependence on the call order
@@ -444,7 +444,7 @@ TEST_CASE("F16.43 C: opaqueLightingReceivers is MeshRenderer's alpha-test predic
     CHECK(countOf(engine, "mesh_=std::make_unique<MeshRenderer>(*context_,*pipelines_,*renderer_,options_,hiz);") == 1);
     CHECK(countOf(codeOf("src/platform/metal/mesh_renderer.cpp"), "lightingReceivers_(opaqueLightingReceivers(options))") == 1);
     const std::string body = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
-                                       "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+                                       "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     CHECK(countOf(body, "params.explicitFootprint=opaqueLightingReceivers(options_);") == 1);
 }
 
@@ -743,16 +743,16 @@ struct LaneCode {
 
 bool lanesOk(const LaneCode& l) {
     const std::string initGlass    = bodyAfter(l.glass, "voidEngine::initF16Glass(){");
-    const std::string prepareGlass = bodyAfter(l.glass, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){");
+    const std::string prepareGlass = bodyAfter(l.glass, "voidEngine::prepareF16Glass(RenderSizesize){");
     const std::string load         = bodyAfter(l.oit, "voidEngine::loadF16TransparentList(){");
-    const std::string prepareOit   = bodyAfter(l.oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepareOit   = bodyAfter(l.oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){");
     const std::string prepareFrame = bodyAfter(l.pyramid, "voidOpaquePyramid::prepareFrame(u32width,u32height,u32corrupt){");
     const std::string startOfFrame = "constboolfinal=pipelinesFinal();update(requested_,final,width,height);";
     return inOrderOnce(initGlass, {"opaquePyramid_=std::make_unique<OpaquePyramid>(*context_,*pipelines_);",
                                    "if(transparency_){transparency_->setPyramidSource(opaquePyramid_.get());"}) &&
            inOrderOnce(prepareGlass, {"opaquePyramid_->setRequested(options_.debugOpaquePyramid||store_->rasterTransportInstances()>0u);",
                                       "if(store_->pendingRasterTransportInstances()>0u)opaquePyramid_->prewarm(false);",
-                                      "opaquePyramid_->prepareFrame(renderWidth,renderHeight,options_.debugOpaquePyramidCorrupt);"}) &&
+                                      "opaquePyramid_->prepareFrame(size.render.width,size.render.height,options_.debugOpaquePyramidCorrupt);"}) &&
            countOf(load, "if(facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);") == 1 &&
            inOrderOnce(prepareOit, {"params.gi=transparency_->giLookup();", "params.pyramidLevels=opaquePyramid_->levels();",
                                     "transparency_->prepareFrame(facts,params);"}) &&

@@ -921,25 +921,22 @@ TEST_CASE("F16 10 P4: the module creates, zeroes, binds and reads the per-slot c
 
 namespace {
 
-bool hooksCodeOk(const std::string& engine, const std::string& lane) {
-    if (countOf(engine, "bindF16Decals();bindF16Transparency(frame.slot);") != 1) return false;
-    if (countOf(engine, "consumeF16Decals(slot,overflowed);consumeF16Transparency(slot);") != 1) return false;
-    if (!inOrderOnce(engine, {"prepareF16Transparency(transparent,events.toggled,renderWidth,renderHeight,temporal.mipBias);", "bindF16Transparency(frame.slot);",
-                              "graphExecutor_->execute(frame);"}))
-        return false;
-    return eachOnce(lane, {"voidEngine::bindF16Transparency(u32slot){if(transparency_)transparency_->bindFrame(*graphExecutor_,slot);}",
-                           "voidEngine::consumeF16Transparency(u32slot){if(transparency_)transparency_->consume(slot);}"});
+bool hooksCodeOk(const std::string& engine) {
+    return inOrderOnce(engine, {"prepareF16Transparency(transparent,events.toggled,size,temporal.mipBias);",
+                                "bind(particles_);bind(decals_);if(transparency_)transparency_->bindFrame(*graphExecutor_,frame.slot);",
+                                "graphExecutor_->execute(frame);"}) &&
+           countOf(engine, "consumeF16Decals(slot,overflowed);if(transparency_)transparency_->consume(slot);") == 1 &&
+           countOf(engine, "transparency_->bindFrame(") == 1 && countOf(engine, "transparency_->consume(") == 1;
 }
 
 } // namespace
 
 TEST_CASE("F16 10 P5: the hooks and the lane") {
     const std::string engine = compactCode("src/app/engine.cpp");
-    const std::string lane   = compactCode("src/app/engine_f16_oit.cpp");
-    CHECK(hooksCodeOk(engine, lane));
-    const std::string earlier = damage(damage(engine, "bindF16Decals();bindF16Transparency(frame.slot);", "bindF16Decals();"),
-                                       "prepareF16Transparency(transparent,events.toggled,renderWidth,renderHeight,temporal.mipBias);",
-                                       "bindF16Transparency(frame.slot);prepareF16Transparency(transparent,events.toggled,renderWidth,renderHeight,temporal.mipBias);");
-    CHECK_FALSE(hooksCodeOk(earlier, lane));
-    CHECK_FALSE(hooksCodeOk(damage(engine, "consumeF16Decals(slot,overflowed);consumeF16Transparency(slot);", "consumeF16Decals(slot,overflowed);"), lane));
+    CHECK(hooksCodeOk(engine));
+    const std::string bind = "if(transparency_)transparency_->bindFrame(*graphExecutor_,frame.slot);";
+    const std::string prepare = "prepareF16Transparency(transparent,events.toggled,size,temporal.mipBias);";
+    CHECK_FALSE(hooksCodeOk(damage(damage(engine, bind, ""), prepare, bind + prepare)));
+    CHECK_FALSE(hooksCodeOk(damage(engine, bind, "if(transparency_&&transparency_->present())" + bind)));
+    CHECK_FALSE(hooksCodeOk(damage(engine, "if(transparency_)transparency_->consume(slot);", "")));
 }

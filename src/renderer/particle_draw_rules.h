@@ -34,16 +34,6 @@ namespace phosphor {
     return d;
 }
 
-/// The view words of the near cull in every order mode (ticket 33a R4): viewRow = minus row 2 of the column-major view, nearPlane.  Every
-/// other word is unchanged: no PARTICLE_PARAM_SORT and no sortSlices (fillParticleOrderParams adds both with --particle-sort on).
-inline void fillParticleViewParams(GPUParticleParams& params, const float view[16], float nearPlane) {
-    params.viewRow[0] = -view[2];
-    params.viewRow[1] = -view[6];
-    params.viewRow[2] = -view[10];
-    params.viewRow[3] = -view[14];
-    params.nearPlane  = nearPlane;
-}
-
 /// The drawn counter of one frame slot as a graph import: another buffer every frame (ImportPerFrame), read by the CPU after the frame
 /// (ImportOutput).  TransparencyPasses binds the slot's buffer to it.
 [[nodiscard]] inline rg::BufferRef importParticleDrawn(rg::RenderGraph& graph) {

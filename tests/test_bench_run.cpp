@@ -108,3 +108,29 @@ TEST_CASE("bench run: fixture angles use elapsed time and clamp at 85 degrees") 
     (void)run.advance(Input{}, 1, 1, 1);
     CHECK(run.camera().getFront().x != before.x);
 }
+
+TEST_CASE("bench run: a reference cycle freezes time, not update numbers") {
+    LaunchOptions options;
+    options.settledReference = 3;
+    options.fixedTimestep = true;
+    BenchRun run(TestBenchType::TorusDemo, options, 1);
+    const auto lost = run.advance(Input{}, 1, 0, 1);
+    const auto first = run.advance(Input{}, 2, 0, 1);
+    const auto held = run.advance(Input{}, 3, 1, 1);
+    const auto last = run.advance(Input{}, 4, 2, 1);
+    const auto next = run.advance(Input{}, 5, 3, 1);
+    CHECK(lost.resetReference);
+    CHECK(first.resetReference);
+    CHECK_FALSE(held.resetReference);
+    CHECK_FALSE(last.resetReference);
+    CHECK(next.resetReference);
+    CHECK(first.simulation.dt == 1.0f / 60.0f);
+    CHECK(first.simulation.now == 2 * double(first.simulation.dt));
+    CHECK(held.simulation.dt == 0);
+    CHECK(last.simulation.now == first.simulation.now);
+    CHECK(next.simulation.before == first.simulation.now);
+    CHECK(next.simulation.update == 4);
+    LaunchOptions live;
+    BenchRun single(TestBenchType::TorusDemo, live, 1);
+    CHECK_FALSE(single.advance(Input{}, 0.25f, 0, 1).resetReference);
+}

@@ -1,35 +1,28 @@
 #include "renderer/gi_lighting_epoch.h"
 
+#include <algorithm>
 #include <bit>
-#include <utility>
+#include <cstddef>
+#include <cstring>
 
 namespace phosphor {
 
 u64 GiLightingEpoch::update(std::span<const GPULight> lights, const GiEnvironment& environment, u32 sampledRevision) {
-    // The length encodes the light count. Keep the exact float bits, excluding the two padding words.
-    const size_t words = lights.size() * 14 + 5;
-    bool changed = words != previous_.size() || external_ != environment.externalRevision;
-    previous_.resize(words);
-    auto next = previous_.begin();
-    const auto record = [&](auto value) {
-        const auto bits = std::bit_cast<u32>(value);
-        changed |= std::exchange(*next++, bits) != bits;
+    // All light fields before pad are packed 32-bit words. Compare their representations, including signed zero.
+    static_assert(offsetof(GPULight, pad) == 14 * sizeof(u32));
+    const auto sameLight = [](const GPULight& a, const GPULight& b) {
+        return std::memcmp(&a, &b, offsetof(GPULight, pad)) == 0;
     };
-    record(sampledRevision);
-    for (const auto& light : lights) {
-        record(light.type);
-        for (float x : light.position) record(x);
-        for (float x : light.direction) record(x);
-        for (float x : light.color) record(x);
-        record(light.intensity);
-        record(light.range);
-        record(light.innerCone);
-        record(light.outerCone);
+    const auto& sky = environment.skyRadiance;
+    const auto radiance = std::bit_cast<std::array<u32, 4>>(std::array{sky[0], sky[1], sky[2], environment.sunAngularRadius});
+    const bool changed = !std::ranges::equal(lights, previous_, sameLight);
+    if (changed) previous_.assign(lights.begin(), lights.end());
+    if (!epoch_ || changed || radiance != radiance_ || sampledRevision != sampled_ || environment.externalRevision != external_) {
+        ++epoch_;
+        radiance_ = radiance;
+        sampled_ = sampledRevision;
+        external_ = environment.externalRevision;
     }
-    for (float x : environment.skyRadiance) record(x);
-    record(environment.sunAngularRadius);
-    external_ = environment.externalRevision;
-    if (changed) ++epoch_;
     return epoch_;
 }
 

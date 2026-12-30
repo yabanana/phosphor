@@ -319,7 +319,7 @@ bool lagModuleOk(const std::string& code) {
 bool lagEpochWiringOk(const std::string& engine, const std::string& oit, const std::string& rules, const std::string& shader) {
     return countOf(engine, "++sceneEpoch_;") == 2 && countOf(engine, "invalidateLag") == 0 &&
            countOf(oit, "params.sceneEpoch=sceneEpoch_;") == 1 && countOf(oit, "params.frameIndex=presentedFrames_;") == 1 &&
-           countOf(oit, "params.regionWidth=renderWidth;params.regionHeight=renderHeight;") == 1 &&
+           countOf(oit, "params.regionWidth=size.render.width;params.regionHeight=size.render.height;") == 1 &&
            countOf(rules, "if(f.lagReset)p.flags|=TRANSPARENCY_PARAM_LAG_RESET;") == 1 &&
            countOf(shader, "(params.flags&TRANSPARENCY_PARAM_LAG_RESET)!=0u?half4(0.0h,0.0h,0.0h,1.0h):acc.read(gid);") == 1;
 }
@@ -625,7 +625,7 @@ TEST_CASE("F16 20b L8: the scene epoch, the frame index and the region reach the
     CHECK_FALSE(lagEpochWiringOk(engine + "transparency_->invalidateLag();", oit, rules, shader));
     CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.sceneEpoch=sceneEpoch_;", ""), rules, shader));
     CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.frameIndex=presentedFrames_;", ""), rules, shader));
-    CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.regionWidth=renderWidth;params.regionHeight=renderHeight;", "params.regionWidth=0;params.regionHeight=0;"), rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.regionWidth=size.render.width;params.regionHeight=size.render.height;", "params.regionWidth=0;params.regionHeight=0;"), rules, shader));
     CHECK_FALSE(lagEpochWiringOk(engine, oit, damage(rules, "if(f.lagReset)p.flags|=TRANSPARENCY_PARAM_LAG_RESET;", ""), shader));
     CHECK_FALSE(lagEpochWiringOk(engine, oit, rules,
                                  damage(shader, "(params.flags&TRANSPARENCY_PARAM_LAG_RESET)!=0u?half4(0.0h,0.0h,0.0h,1.0h):acc.read(gid);", "acc.read(gid);")));

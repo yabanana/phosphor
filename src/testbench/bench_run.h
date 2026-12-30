@@ -17,8 +17,9 @@ public:
     struct Step {
         BenchStep simulation;
         bool cameraCut;
+        bool resetReference;
     };
-    [[nodiscard]] Step advance(const Input&, float dt, u32 presented, float aspect);
+    [[nodiscard]] Step advance(const Input&, float measuredDt, u32 presented, float aspect);
     [[nodiscard]] BenchEvents update(BenchStep step, ECS&, const SceneStore&, u64 particleStep);
     [[nodiscard]] TestBenchType type() const { return type_; }
     [[nodiscard]] const TestBench& bench() const { return *bench_; }

@@ -133,7 +133,6 @@ struct TestBenchParams {
 };
 
 /// Factory: create a concrete TestBench by type enum.
-std::unique_ptr<TestBench> createTestBench(TestBenchType type);
-std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchParams& params);
+std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchParams& params = {});
 
 } // namespace phosphor

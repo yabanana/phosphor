@@ -1,8 +1,8 @@
 // F16 ticket 08: the transparent candidate list of the MeshRenderer -- the three kernels of shaders/meshlet_transparent.metal,
 // their argument table, the per-frame-slot lists and the encoding that replaces the base candidate kernels on a frame whose
 // list is enabled.  Everything here runs only for a scene that declares (or holds) a blended material.
-#include "options/launch_options.h"
 #include "platform/metal/mesh_renderer.h"
+#include "options/launch_options.h"
 
 #include "core/log.h"
 #include "core/profile.h"
@@ -243,12 +243,13 @@ void MeshRenderer::releaseTransparentFrames() {
     tOrderPending_ = {}; // F16 ticket 11: no counters to read from a released set
     tCapPending_ = {}; // F16 ticket 12: no counters to read from a released set
     tCapLast_ = {};    // F16 ticket 12: a bench switch reports no stale cap counters
-    lastTransparentList_ = false;
+    frame_.transparentList = false;
     ++transparentListVersion_;
 }
 
 void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     tSlotBits_[params.slot] = tKernelBits_; // F16 ticket 24: the bits this slot's kernels run with
+    const bool previous = frame_.transparentList;
     frame_.transparentList = params.transparentList && transparentKernelsReady();
     // An allocated set follows the base capacities in the SAME frame as ensureCapacity, whether or not the list runs (one graph
     // key bump and one counted structure change for one event).
@@ -276,10 +277,7 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
         LOG_WARN("--debug-meshlets-corrupt tcount: no transparent list in this frame, no effect");
         tcountWarned_ = true;
     }
-    if (frame_.transparentList != lastTransparentList_) {
-        lastTransparentList_ = frame_.transparentList;
-        ++transparentListVersion_;
-    }
+    if (frame_.transparentList != previous) ++transparentListVersion_;
     tSlotEnabled_[params.slot] = frame_.transparentList;
     // F16 ticket 11: the frame records the transparent kernels (encodeCandidates' own condition): its counters are read once.
     tOrderPending_[params.slot] = frame_.transparentList && scene_.kernelsReady() && ready();

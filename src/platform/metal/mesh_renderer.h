@@ -6,6 +6,8 @@
 #include "platform/metal/hiz_builder.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/history_registry.h"
+#include "renderer/render_size.h"
 #include "renderer/render_modes.h"
 #include "renderer/transparent_kernel_sets.h"
 #include "renderer/transparent_list.h" // F16 closure (OIT5): TransparentOrderBound
@@ -56,22 +58,18 @@ class ForwardFrameInputs;
 class MeshRenderer {
 public:
     struct FrameParams {
-        u32                  slot   = 0;
-        u32 viewIndex = 0;
-        u32                  width  = 0;
-        u32                  height = 0;
-        u32 allocationWidth = 0, allocationHeight = 0; // F8 backing extent, 0 = logical
-        GPUMeshletCullParams cull{}; // viewProj, planes, camera, near filled by the engine
-        float                prevViewProj[16]{}; // view of the history (when valid)
-        bool                 historyValid = false;
-        bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
-        bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
-        u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
-        /// This frame copies the history pyramid phase A tests against (at frame start), and at the end the final depth, the
-        /// current pyramid (phase B's) and the new history (Hi-Z final's); it also applies --debug-meshlets-corrupt.
-        bool selfCheck = false;
+        u32 slot;
+        u64 frameIndex;
+        u32 viewIndex;
+        RenderSize size;
+        const GPUCullParams& cull;
+        const HistoryRegistry::View& history;
+        bool transparentList;
+        bool transparentUnsorted = false;
+        bool selfCheck;
     };
 
+    // Engine owns the immutable options for the renderer lifetime.
     MeshRenderer(MetalContext& context, PipelineCache& pipelines, const SceneRenderer& scene, const LaunchOptions& options,
                  HiZBuilder::Backend hiz);
     ~MeshRenderer();
@@ -354,7 +352,12 @@ private:
     rg::TextureRef depthRef_;
 
     // Frame state.
-    FrameParams frame_{};
+    struct {
+        u32 slot;
+        RenderSize::Extent render;
+        bool selfCheck;
+        bool transparentList;
+    } frame_{};
     u32 width_ = 0, height_ = 0;
     u32 slotCount_ = 0, groups_ = 0, candidateGroups_ = 0;
     MTL::GPUAddress params_ = 0; // GPUMeshletCullParams in the frame ring
@@ -383,7 +386,7 @@ private:
     u64 tCapacity_ = 0;
     u32 tSlotCap_ = 0;
     u64 transparentListVersion_ = 0, transparentAllocations_ = 0;
-    bool lastTransparentList_ = false, deferredWarned_ = false, tcountWarned_ = false;
+    bool deferredWarned_ = false, tcountWarned_ = false;
     // F16 ticket 11: the order kernels, the slots whose recorded frame ran the transparent kernels (counters to read) and the
     // count of frames over the sort limit.
     pipe::PipelineHandle kTOrderSort_ = pipe::INVALID_PIPELINE, kTOrderPrefix_ = pipe::INVALID_PIPELINE,

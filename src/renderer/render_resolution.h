@@ -1,6 +1,7 @@
 #pragma once
 
 #include "options/launch_options.h"
+#include "renderer/render_size.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,26 +10,11 @@ namespace phosphor {
 
 class RenderResolution {
 public:
-    struct Extent {
-        u32 width, height;
-        bool operator==(const Extent&) const = default;
-        [[nodiscard]] bool fitsHiZ() const { return width <= 8192 && height <= 8192; }
-    };
-
-    struct Size {
-        Extent drawable, render;
-        bool operator==(const Size&) const = default;
-
-        [[nodiscard]] Extent backing() const {
-            return {std::max(drawable.width, render.width), std::max(drawable.height, render.height)};
-        }
-    };
-
     // The fixed scale is also the starting point of dynamic resolution.
     explicit RenderResolution(float scale = 1.0f) : scale_(scale) {}
 
     // Reserving capture buffers at scene load must not advance the feedback controller.
-    [[nodiscard]] Extent extent(Extent drawable, u32 presented, const LaunchOptions& options) const {
+    [[nodiscard]] RenderSize::Extent extent(RenderSize::Extent drawable, u32 presented, const LaunchOptions& options) const {
         float scale = scale_;
         if (options.referenceScale > 1) {
             scale = static_cast<float>(options.referenceScale);
@@ -44,7 +30,7 @@ public:
     }
 
     // A script controls the entire run, so no feedback sample can influence its output.
-    [[nodiscard]] Size acquire(Extent drawable, u32 presented, const LaunchOptions& options, auto gpuTime) {
+    [[nodiscard]] RenderSize acquire(RenderSize::Extent drawable, u32 presented, const LaunchOptions& options, auto gpuTime) {
         if (options.dynamicResolution && !options.resolutionScript && presented > 0 && presented % 30 == 0) {
             const float ms = gpuTime();
             if (ms > options.drsBudget * 1.1f)

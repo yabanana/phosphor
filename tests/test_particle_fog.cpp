@@ -1206,11 +1206,11 @@ bool moduleOk(const std::string& code) {
     if (!inOrderOnce(graph, {"litRef=declareParticleLightPass(", "graphSoft=soft;"})) return false;
     const std::string bind = bodyAfter(code, "voidbindFrame(MetalGraphExecutor&executor){");
     if (!inOrderOnce(bind, {"if(graphLit)executor.bindBuffer(litRef,litRecords);", kRtPrepareBind})) return false;
-    const std::string prepare = bodyAfter(code, "voidprepareLighting(u32slot){");
+    const std::string prepare = bodyAfter(code, "voidprepareLighting(u32lightSlotCount){");
     if (prepare.empty() || prepare.find("lightConsumer->prepare(") != std::string::npos) return false;
     if (countOf(code, "lightConsumer->prepare(") != 1u) return false;
     return eachOnce(code, {"returnimpl_->control.version()+impl_->collideVersion+impl_->lightVersion+impl_->softVersion;",
-                           "boolParticlePasses::litScene()const{returnimpl_->lit;}",
+                           "if(lit)prepareLighting(frame.slotCapacity);",
                            "boolParticlePasses::softFade()const{returnimpl_->soft;}",
                            "rg::TextureRefParticlePasses::softDepthRef()const{returnimpl_->graphSoft?impl_->depthCopyRef:rg::TextureRef{};}"});
 }
@@ -1259,7 +1259,7 @@ const char* const kCopyHandOver = "if(transparency_)transparency_->setParticleDe
 const char* const kConsumersSet = "depthCopy_->setConsumers(consumers);";
 
 bool lanes35bOk(const std::string& glass, const std::string& oit, const std::string& particles, const std::string& engine) {
-    const std::string lane = bodyAfter(glass, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){");
+    const std::string lane = bodyAfter(glass, "voidEngine::prepareF16Glass(RenderSizesize){");
     if (!inOrderOnce(lane, {"if(particles_&&particles_->collidesWithDepth())consumers|=OpaqueDepthCopy::ParticleCollision;",
                             "if(particles_&&particles_->softFade())consumers|=OpaqueDepthCopy::SoftParticles;", kConsumersSet, "depthCopy_->prepareFrame(",
                             kCopyHandOver}))
@@ -1268,17 +1268,17 @@ bool lanes35bOk(const std::string& glass, const std::string& oit, const std::str
     if (!inOrderOnce(add, {"draw.particleLit=particle.lit;", "draw.particleDepth=particles_->softDepthRef();",
                            "draw.particlePool=particle.pool;draw.particleLists=particle.lists;}"}))
         return false;
-    if (bodyAfter(particles, "boolEngine::f16ParticleLightingWanted()const{") != "returnparticles_&&particles_->litScene();") return false;
-    return countOf(engine, "if(f16ParticleLightingWanted())prepareF16ParticleLighting(sky.lighting);prepareF16Particles(frame.slot,frame.index);") == 1u;
+    return countOf(particles, "if(lit)fillParticleLightParams(params,frame.lights,frame.sky,lightRtServed,lightGi!=nullptr);") == 1u &&
+           countOf(engine, ".width=renderWidth,.height=renderHeight,.guide=shadows_!=nullptr,.lights=lights_,.sky=sky.lighting.skyRadiance,") == 1u;
 }
 } // namespace
 
 TEST_CASE("F16 35b P4: the lanes") {
     const std::string glass     = codeOf("src/app/engine_f16_glass.cpp");
     const std::string oit       = codeOf("src/app/engine_f16_oit.cpp");
-    const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
+    const std::string particles = codeOf("src/platform/metal/particle_passes.cpp");
     const std::string engine    = codeOf("src/app/engine.cpp");
     CHECK(lanes35bOk(glass, oit, particles, engine));
     CHECK_FALSE(lanes35bOk(damage(damage(glass, kCopyHandOver, ""), kConsumersSet, std::string(kCopyHandOver) + kConsumersSet), oit, particles, engine));
-    CHECK_FALSE(lanes35bOk(glass, oit, particles, damage(engine, "if(f16ParticleLightingWanted())prepareF16ParticleLighting(", "prepareF16ParticleLighting(")));
+    CHECK_FALSE(lanes35bOk(glass, oit, damage(particles, "if(lit)fillParticleLightParams(", "fillParticleLightParams("), engine));
 }

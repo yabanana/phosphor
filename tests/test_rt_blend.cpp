@@ -885,8 +885,8 @@ TEST_CASE("F16 18a: the host serving of blended casters sits where the brief put
         const std::string line = lineContaining(glass, "setTransparencyEffective(");
         REQUIRE_FALSE(line.empty());
         std::string moved = replaceOnce(glass, line + "\n", "");
-        moved = replaceOnce(moved, "void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {\n",
-                            "void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {\n" + line + "\n");
+        moved = replaceOnce(moved, "void Engine::prepareF16Glass(RenderSize size) {\n",
+                            "void Engine::prepareF16Glass(RenderSize size) {\n" + line + "\n");
         CHECK_FALSE(glassInitHolds(moved));
     }
 }

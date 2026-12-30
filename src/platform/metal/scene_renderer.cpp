@@ -209,7 +209,7 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
                                 const FrameParams& params) {
     PH_ZONE("Scene prepare");
     store_ = &store;
-    frame_ = params;
+    frame_ = {params.slot, params.render, params.mode};
     for (auto& c : cpuCommands_) c.store(0, std::memory_order_relaxed);
 
     u64 bytes = buffers_.stageFrame(store);
@@ -231,10 +231,9 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     constants.dfgTable = dfgTable_->gpuAddress();
     constants.sheenTable = sheenTable_->gpuAddress();
     constants.materialExtensions = materialExtensionsAddress();
-    FrameConstants frameConstantsData = constants;
-    frameConstantsData.vertexColors = vertexColorsAddress();
-    const MTL::GPUAddress frameConstants = put(&frameConstantsData, sizeof(frameConstantsData));
-    frameConstantsData_ = frameConstantsData;
+    frameConstantsData_ = constants;
+    frameConstantsData_.vertexColors = vertexColorsAddress();
+    const MTL::GPUAddress frameConstants = put(&frameConstantsData_, sizeof(frameConstantsData_));
     GPULight noLight{};
     const MTL::GPUAddress lightsAddress =
         lights.empty() ? put(&noLight, sizeof(noLight)) : put(lights.data(), lights.size_bytes());
@@ -299,7 +298,7 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     // Scene transforms: motion table, hierarchy levels, queue 0 (the dirty roots).
     GPUMotionFrame motion{};
     motion.motionCount = motionCount_;
-    if (params.motionSinCos) std::memcpy(motion.sinCos, params.motionSinCos, sizeof(motion.sinCos));
+    std::ranges::copy(params.motionSinCos, motion.sinCos);
     motionFrame_ = put(&motion, sizeof(motion));
     std::array<GPUHierParams, SCENE_MAX_LEVELS> hier{};
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;
@@ -718,7 +717,7 @@ void SceneRenderer::encodeForward(MTL4::RenderCommandEncoder* enc, MTL::RenderPi
         if (metal_state::setDepthStencil(enc, depthState)) ++n;
     }
     enc->setArgumentTable(arguments_, MTL::RenderStageVertex | MTL::RenderStageFragment);
-    if (metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.width), static_cast<double>(frame_.height), 0.0, 1.0}))
+    if (metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.render.width), static_cast<double>(frame_.render.height), 0.0, 1.0}))
         ++n;
     n += 2;
 

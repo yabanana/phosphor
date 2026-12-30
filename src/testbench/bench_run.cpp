@@ -96,7 +96,11 @@ void BenchRun::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     aim(camera_, base);
 }
 
-BenchRun::Step BenchRun::advance(const Input& input, float dt, u32 presented, float aspect) {
+BenchRun::Step BenchRun::advance(const Input& input, float measuredDt, u32 presented, float aspect) {
+    // A reference cycle samples a single scene time. A lost first sample still advances the simulation.
+    const bool first = presented % options_.settledReference == 0;
+    float dt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
+    if (!first) dt = 0;
     BenchStep step{.update = updates_, .before = time_, .now = time_ + dt, .dt = dt, .frame = presented};
     const auto shot = options_.temporalScript ? temporalShot(*bench_, type_, std::fmod(step.now, 8.0))
                                                : bench_->scriptedCamera(step.now, step.update);
@@ -120,7 +124,7 @@ BenchRun::Step BenchRun::advance(const Input& input, float dt, u32 presented, fl
     camera_.setAspect(aspect);
     ++updates_;
     time_ = step.now;
-    return {step, cut};
+    return {step, cut, first && options_.settledReference > 1};
 }
 
 BenchEvents BenchRun::update(BenchStep step, ECS& ecs, const SceneStore& store, u64 particleStep) {

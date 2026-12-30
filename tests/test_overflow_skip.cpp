@@ -203,26 +203,24 @@ TEST_CASE("rf.60b.skip-bits") {
     const std::string engine   = compactCode("src/app/engine.cpp");
     const std::string mesh     = compactCode("src/platform/metal/mesh_renderer.h");
     const std::string list     = "mesh_->prepareFrame(*store_,*gpuScene_,mp);";
-    const std::string mask     = "temporal.overflowSkipBits=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?0u:"
-                                 "mesh_->transparentFrameBits();";
-    const std::string upload   = "visibility_->prepareFrame(";
-    const std::string accessor = "u32transparentFrameBits()const{returnframe_.transparentList?tKernelBits_:0u;}";
-    const auto handedOver = [&](const std::string& code) {
-        return inOrderOnce(code, {list, mask, upload}) && countOf(code, "overflowSkipBits") == 1;
-    };
-    CHECK(handedOver(engine));
-    CHECK(countOf(mesh, accessor) == 1);
-    // Canaries: no assignment, one before the list is known, one after the upload, one that ignores the control, a second one.
-    const std::string without = replaceOnce(engine, mask, "");
-    CHECK_FALSE(handedOver(without));
-    CHECK_FALSE(handedOver(replaceOnce(without, list, mask + list)));
-    CHECK_FALSE(handedOver(replaceOnce(without, upload, upload + mask)));
-    CHECK_FALSE(handedOver(replaceOnce(engine, "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?0u:mesh_", "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?mesh_")));
-    CHECK_FALSE(handedOver(replaceOnce(engine, upload, "temporal.overflowSkipBits=0u;" + upload)));
-    // The renderer uploads a copy, which keeps the mask.
     const std::string renderer = compactCode("src/platform/metal/visibility_renderer.cpp");
-    CHECK(countOf(renderer, "GPUTemporalParamsuploaded=temporal;") == 1);
-    CHECK(countOf(renderer, "overflowSkipBits") == 0);
+    const std::string mask = "temporal_.overflowSkipBits=overflowOpaque_?0u:mesh_.transparentFrameBits();";
+    const std::string upload = "temporalAddress_=lighting::upload(context_,temporal_);";
+    const std::string control = "overflowOpaque_(o.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE)";
+    const auto handedOver = [&](const std::string& app, const std::string& code) {
+        return inOrderOnce(app, {list, "visibility_->prepareFrame("}) && countOf(app, "overflowSkipBits") == 0 &&
+               inOrderOnce(code, {control, "temporal_=temporal;", mask, upload}) && countOf(code, "overflowSkipBits") == 1;
+    };
+    CHECK(handedOver(engine, renderer));
+    CHECK(countOf(mesh, "u32transparentFrameBits()const{returnframe_.transparentList?tKernelBits_:0u;}") == 1);
+    const auto without = replaceOnce(renderer, mask, "");
+    CHECK_FALSE(handedOver(engine, without));
+    CHECK_FALSE(handedOver(replaceOnce(engine, list, ""), renderer));
+    CHECK_FALSE(handedOver(replaceOnce(engine, list, "visibility_->prepareFrame(" + list), renderer));
+    CHECK_FALSE(handedOver(engine, replaceOnce(without, upload, upload + mask)));
+    CHECK_FALSE(handedOver(engine, replaceOnce(renderer, control, "overflowOpaque_(false)")));
+    CHECK_FALSE(handedOver(engine, replaceOnce(renderer, mask, "temporal_.overflowSkipBits=mesh_.transparentFrameBits();")));
+    CHECK_FALSE(handedOver(engine, replaceOnce(renderer, upload, "temporal_.overflowSkipBits=0u;" + upload)));
 }
 
 TEST_CASE("forward_surface_vs ends by dropping the instances of the mask, whatever the file is compiled for") {

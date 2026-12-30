@@ -1,4 +1,5 @@
 #include "platform/metal/post_processor.h"
+#include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
 #include "platform/metal/temporal_worker.h"
 #include "platform/metal/pipeline_cache.h"
@@ -301,43 +302,38 @@ bool PostProcessor::temporalReady() const {
     return options_.temporalUpscale &&
            (usesWorker() ? views_[view_].worker && views_[view_].worker->ready() : bool(views_[view_].scaler));
 }
-const char *PostProcessor::effectiveUpscaler() const {
-    return temporalReady() ? (usesWorker() ? "metalfx-temporal-isolated" : "metalfx-temporal") : "native-spatial";
-}
-float PostProcessor::lastExposure() const {
-    return static_cast<const float *>(views_[view_].exposureState->contents())[0];
-}
-GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, u32 iw, u32 ih, u32 w, u32 h,
+GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, HistoryRegistry::Extent extent,
                                               const float *matrix, u64 scene, bool cut, bool forceReset, float dt,
                                               float exposure, float headroom) {
+    const auto [iw, ih, w, h] = extent;
     slot_ = slot;
     view_ = view;
     frame_ = frame;
     configure(w, h);
     collectScalers(false);
-    const auto decision = histories_.begin(view, {iw, ih, w, h}, scene, cut, forceReset);
-    reset_ = decision.reset;
-    if (reset_)
-        ++resets_;
-    temporal_ = {};
-    std::copy_n(matrix, 16, temporal_.currentViewProjection);
+    const auto decision = histories_.begin(view, extent, scene, cut, forceReset);
+    if (decision.reset) ++resets_;
+    reset_ = decision.reset || options_.debugUpscalerReset;
     const auto &state = histories_.get(view);
-    std::copy_n(state.previousViewProjection.data(), 16, temporal_.previousViewProjection);
-    temporal_.renderSize[0] = float(iw);
-    temporal_.renderSize[1] = float(ih);
-    temporal_.previousRenderSize[0] = float(state.extent.inputWidth);
-    temporal_.previousRenderSize[1] = float(state.extent.inputHeight);
-    temporal_.deltaTime = dt;
-    temporal_.historyValid = !reset_;
-    temporal_.viewIndex = view;
-    temporal_.frameIndex = static_cast<u32>(frame);
-    temporal_.manualExposure = exposure;
-    temporal_.mipBias = options_.debugNeutralMipBias ? 0.0f : std::min(0.0f, std::log2(float(iw) / float(w)));
-    if (temporalReady()) {
-        const auto j = temporalJitter(state.sample);
-        temporal_.jitter[0] = j[0];
-        temporal_.jitter[1] = j[1];
-    }
+    GPUTemporalParams temporal{};
+    std::copy_n(matrix, 16, temporal.currentViewProjection);
+    std::copy_n(state.previousViewProjection.data(), 16, temporal.previousViewProjection);
+    temporal.renderSize[0] = float(iw);
+    temporal.renderSize[1] = float(ih);
+    temporal.previousRenderSize[0] = float(state.extent.inputWidth);
+    temporal.previousRenderSize[1] = float(state.extent.inputHeight);
+    temporal.deltaTime = dt;
+    temporal.historyValid = !decision.reset;
+    temporal.viewIndex = view;
+    temporal.frameIndex = static_cast<u32>(frame);
+    temporal.manualExposure = exposure;
+    mipBias_ = options_.debugNeutralMipBias ? 0.0f : std::min(0.0f, std::log2(float(iw) / float(w)));
+    temporal.mipBias = mipBias_;
+    const auto jitter = temporalReady() ? temporalJitter(state.sample) : std::array<float, 2>{};
+    std::copy(jitter.begin(), jitter.end(), temporal.jitter);
+    // Only the scaler adapter flips the raster displacement for the diagnostic variants.
+    scalerJitter_ = {jitter[0] * (options_.jitterVariant & 1u ? -1.0f : 1.0f),
+                     jitter[1] * (options_.jitterVariant & 2u ? -1.0f : 1.0f)};
     auto &viewState = views_[view];
     const bool exposureReset = !viewState.exposureValid || viewState.exposureScene != scene || cut;
     viewState.exposureValid = true;
@@ -362,7 +358,7 @@ GPUTemporalParams PostProcessor::prepareFrame(u32 slot, u64 frame, u32 view, u32
     const auto p = context_.frameUploads().allocate(sizeof(params_));
     std::memcpy(p.cpu, &params_, sizeof(params_));
     paramsAddress_ = p.gpu;
-    return temporal_;
+    return temporal;
 }
 bool PostProcessor::checkExposure(const std::array<u32, ExposureBins> &referenceHistogram,
                                   const std::array<u32, ExposureBins> &low,
@@ -425,10 +421,10 @@ void PostProcessor::encodeUpscale(rg::PassContext &ctx) {
         request.slot = slot_;
         request.inputWidth = params_.inputWidth;
         request.inputHeight = params_.inputHeight;
-        request.reset = reset_ || options_.debugUpscalerReset;
+        request.reset = reset_;
         request.motionScale = options_.debugMotionScale;
-        request.jitterX = temporal_.jitter[0] * (options_.jitterVariant & 1u ? -1.0f : 1.0f);
-        request.jitterY = temporal_.jitter[1] * (options_.jitterVariant & 2u ? -1.0f : 1.0f);
+        request.jitterX = scalerJitter_[0];
+        request.jitterY = scalerJitter_[1];
         if (options_.debugMetalFXWorkerCrash && frame_ + 1 == options_.debugMetalFXWorkerCrash)
             request.command = temporal_worker::Command::CrashForTest;
         const u64 ticket = worker->enqueue(request);
@@ -450,10 +446,10 @@ void PostProcessor::encodeUpscale(rg::PassContext &ctx) {
         s->setInputContentHeight(params_.inputHeight);
         s->setMotionVectorScaleX(options_.debugMotionScale);
         s->setMotionVectorScaleY(options_.debugMotionScale);
-        s->setJitterOffsetX(temporal_.jitter[0] * (options_.jitterVariant & 1u ? -1.0f : 1.0f));
-        s->setJitterOffsetY(temporal_.jitter[1] * (options_.jitterVariant & 2u ? -1.0f : 1.0f));
+        s->setJitterOffsetX(scalerJitter_[0]);
+        s->setJitterOffsetY(scalerJitter_[1]);
         s->setDepthReversed(true);
-        s->setReset(reset_ || options_.debugUpscalerReset);
+        s->setReset(reset_);
         s->setFence(fence);
         s->encodeToCommandBuffer(cmd);
         ++temporalFrames_;
@@ -482,27 +478,30 @@ void PostProcessor::finishWorkerCopy(rg::PassContext &ctx) {
     copy->updateFence(static_cast<MTL::Fence *>(ctx.externalFence()), MTL::StageBlit);
     copy->endEncoding();
 }
-u64 PostProcessor::workerDeviceBytes() const {
-    u64 n = 0;
-    for (const auto &v : views_)
-        if (v.worker)
-            n += v.worker->deviceBytes();
-    for (const auto &w : retiredWorkers_)
-        n += w->deviceBytes();
-    return n;
+void PostProcessor::fillReport(RenderingReport& r) const {
+    r.post = true;
+    r.upscaler = temporalReady() ? (usesWorker() ? "metalfx-temporal-isolated" : "metalfx-temporal") : "native-spatial";
+    r.mipBias = mipBias_;
+    r.inputWidth = params_.inputWidth;
+    r.inputHeight = params_.inputHeight;
+    r.views = options_.temporalViews;
+    const auto total = [&](auto metric) {
+        u64 bytes = 0;
+        for (const auto& v : views_)
+            if (v.worker) bytes += ((*v.worker).*metric)();
+        for (const auto& w : retiredWorkers_) bytes += ((*w).*metric)();
+        return bytes;
+    };
+    r.workerDeviceBytes = total(&TemporalWorker::deviceBytes);
+    r.workerPhysicalFootprint = total(&TemporalWorker::physicalFootprint);
+    r.workerBridgeBytes = TemporalWorker::mappedBytes();
+    r.autoExposure = options_.autoExposure;
+    r.exposure = static_cast<const float*>(views_[view_].exposureState->contents())[0] * params_.manualExposure;
+    r.temporalFrames = temporalFrames_;
+    r.nativeFrames = fallbackFrames_;
+    r.historyResets = resets_;
 }
-u64 PostProcessor::workerPhysicalFootprint() const {
-    u64 n = 0;
-    for (const auto &v : views_)
-        if (v.worker)
-            n += v.worker->physicalFootprint();
-    for (const auto &w : retiredWorkers_)
-        n += w->physicalFootprint();
-    return n;
-}
-u64 PostProcessor::workerBridgeBytes() const {
-    return TemporalWorker::mappedBytes();
-}
+
 rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer &scene, rg::TextureRef drawable,
                                          rg::Format format) {
     using namespace rg;

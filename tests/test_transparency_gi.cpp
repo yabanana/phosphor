@@ -317,7 +317,7 @@ bool laneOk(const std::string& lane, const std::string& rawCmake) {
                      {"transparency_->setSunRaySource(rt_.get());", "transparency_->setSunCsm(true);",
                       "if(gi_)transparency_->setGiSource(gi_.get());"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
+    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,RenderSizesize,floatmipBias){"),
                      {"params.sunRay=transparency_->sunRay();", "params.sunCsm=transparency_->sunCsm();",
                       "params.gi=transparency_->giLookup();", "transparency_->prepareFrame(facts,params);"}))
         return false;

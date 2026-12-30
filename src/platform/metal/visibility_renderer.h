@@ -2,6 +2,7 @@
 #include "platform/metal/feature_pipelines.h"
 #include "platform/metal/metal_context.h"
 #include "pipeline/pipeline_registry.h"
+#include "renderer/render_size.h"
 #include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
@@ -17,6 +18,7 @@
 
 namespace phosphor {
 struct LaunchOptions;
+struct RenderingReport;
 class PipelineCache;
 class SceneRenderer;
 class MeshRenderer;
@@ -38,8 +40,7 @@ class VisibilityRenderer {
     ~VisibilityRenderer();
     struct Frame {
         u32 slot;
-        u32 width, height;
-        u32 backingWidth, backingHeight;
+        RenderSize size;
         float nearPlane;
         std::array<u32, 3> defaultTextures; // white, normal, metallic-roughness
         std::array<float, 3> background{0.02f, 0.025f, 0.035f};
@@ -54,14 +55,8 @@ class VisibilityRenderer {
     [[nodiscard]] bool needsPoseReset(u32 view, u64 bytes) const {
         return view >= previousInstances_.size() || !previousInstances_[view] || bytes > poseCapacity_;
     }
-    /// Frames resolved through per-class feature bins, and the table of the latest of them.
-    [[nodiscard]] u64 featureBinnedFrames() const { return featureBinnedFrames_; }
-    [[nodiscard]] const MaterialClassTable& classTable() const { return classTable_; }
-    [[nodiscard]] u64 binnedFrames() const { return binnedFrames_; }
-    [[nodiscard]] u64 genericFrames() const { return genericFrames_; }
+    void fillReport(RenderingReport& report) const;
     [[nodiscard]] u32 checkCount() const { return checksCount_; }
-    [[nodiscard]] u32 checkFailures() const { return checkFailures_; }
-    [[nodiscard]] std::array<u32, 2> adaptiveStats() const;
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogram() const { return checkedHistogram_; }
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramLow() const { return checkedHistogramLow_; }
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramHigh() const { return checkedHistogramHigh_; }
@@ -181,6 +176,8 @@ class VisibilityRenderer {
     std::vector<GPUMaterial> checkMaterials_;
     std::array<u32, ExposureBins> checkedHistogram_{};
     std::array<u32, ExposureBins> checkedHistogramLow_{}, checkedHistogramHigh_{};
+    const u32 debugFlags_;
+    const bool overflowOpaque_;
     GPUTemporalParams temporal_{};
     std::array<std::vector<GPUInstance>, 4> checkedPreviousPoses_{};
     std::array<MTL::Buffer *, 9> readbacks_{};

@@ -346,7 +346,9 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
 
 void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, const FrameParams& params) {
     PH_ZONE("Meshlet prepare");
-    frame_ = params;
+    frame_.slot = params.slot;
+    frame_.render = params.size.render;
+    frame_.selfCheck = params.selfCheck;
     if (params.viewIndex >= hizViews_.size())
         throw std::invalid_argument("Hi-Z view index outside registry");
     if (!hizViews_[params.viewIndex])
@@ -358,10 +360,8 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     }
     if (store.materialsChanged()) updateMaskedMaterials(store);
     prepareTransparentList(params); // F16 ticket 08
-    const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
-    const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
-    if (hiz_->resize(allocationWidth, allocationHeight))
-        frame_.historyValid = false;
+    const auto [allocationWidth, allocationHeight] = params.size.backing();
+    const bool resized = hiz_->resize(allocationWidth, allocationHeight);
     if (allocationWidth != width_ || allocationHeight != height_) {
         if (options_.debugMeshlets) {
             GpuMemory& m = context_.memory();
@@ -382,10 +382,14 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     groups_          = std::max(1u, (slotCount_ + MESHLET_SCAN_GROUP - 1) / MESHLET_SCAN_GROUP);
     candidateGroups_ = static_cast<u32>(std::max<u64>(1, (capacity_ + MESHLET_SCAN_GROUP - 1) / MESHLET_SCAN_GROUP));
 
-    GPUMeshletCullParams p = params.cull;
-    std::memcpy(p.prevViewProj, params.prevViewProj, sizeof(p.prevViewProj));
-    p.viewport[0]       = static_cast<float>(params.width);
-    p.viewport[1]       = static_cast<float>(params.height);
+    GPUMeshletCullParams p{};
+    std::memcpy(p.viewProj, scene_.frameConstantsData().viewProjection, sizeof(p.viewProj));
+    std::memcpy(p.prevViewProj, params.history.previousViewProjection.data(), sizeof(p.prevViewProj));
+    std::memcpy(p.planes, params.cull.planes, sizeof(p.planes));
+    std::memcpy(p.cameraPosition, params.cull.cameraPosition, sizeof(p.cameraPosition));
+    p.nearPlane         = params.cull.nearPlane;
+    p.viewport[0]       = static_cast<float>(frame_.render.width);
+    p.viewport[1]       = static_cast<float>(frame_.render.height);
     p.hizSize[0]        = hiz_->width0();
     p.hizSize[1]        = hiz_->height0();
     p.hizLevels         = hiz_->levels();
@@ -393,16 +397,14 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     p.groupCount        = groups_;
     p.candidateCapacity = static_cast<u32>(std::min<u64>(capacity_, 0xFFFFFFFFull));
     p.candidateGroups   = candidateGroups_;
-    p.flags &= ~(MESHLET_CULL_FRUSTUM | MESHLET_CULL_CONE | MESHLET_CULL_OCCLUSION | MESHLET_CULL_HISTORY_VALID |
-                 MESHLET_CULL_DEBUG_ALL | MESHLET_CULL_SIZE | MESHLET_CULL_RECORD);
     if (options_.meshletCull != MeshletCull::Off) p.flags |= MESHLET_CULL_FRUSTUM | MESHLET_CULL_CONE;
     if (options_.meshletCull != MeshletCull::Off && options_.meshletMinPixels > 0.0f) {
         p.flags |= MESHLET_CULL_SIZE;
         p.minPixels = options_.meshletMinPixels;
     }
-    if (options_.meshletCull == MeshletCull::TwoPhase) {
+    if (twoPhase()) {
         p.flags |= MESHLET_CULL_OCCLUSION;
-        if (frame_.historyValid) p.flags |= MESHLET_CULL_HISTORY_VALID;
+        if (params.history.valid && !resized) p.flags |= MESHLET_CULL_HISTORY_VALID;
     }
     if (debugView_ == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
     if (frame_.selfCheck) p.flags |= MESHLET_CULL_RECORD;
@@ -808,7 +810,7 @@ void MeshRenderer::encodeRaster(MTL4::RenderCommandEncoder *enc, u32 phase, bool
     // Fused render groups share the encoder: the tracker skips a state the encoder already holds (tickets 20/22).
     if (metal_state::setDepthStencil(enc, scene_.depthState())) ++n;
     if (metal_state::setViewport(
-            enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.width), static_cast<double>(frame_.height), 0.0, 1.0}))
+            enc, MTL::Viewport{0.0, 0.0, static_cast<double>(frame_.render.width), static_cast<double>(frame_.render.height), 0.0, 1.0}))
         ++n;
     // Cull state per class, tracked from Metal's defaults (clockwise, none):
     // validation rejects redundant changes (as SceneRenderer::encodeForward).

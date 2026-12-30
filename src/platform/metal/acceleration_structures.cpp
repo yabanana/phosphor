@@ -574,10 +574,11 @@ struct AccelerationStructures::Impl {
         t->setAddress(f.primaryHits->gpuAddress(), 10);
         t->setAddress(f.primaryRays->gpuAddress(), 11);
     }
-    void prepare(const SceneStore& store, const FrameParams& p) {
+    void prepare(const SceneStore& store, const FrameParams& p, const FrameConstants& constants) {
         frame = p;
+        const auto [width, height] = p.size.render;
         if (!enabled) return;
-        if (p.slot >= frames.size() || !p.width || !p.height)
+        if (p.slot >= frames.size() || !width || !height)
             throw std::invalid_argument("RT frame slot or extent invalid");
         collectCompleted();
         auto& f = frames[p.slot];
@@ -596,9 +597,10 @@ struct AccelerationStructures::Impl {
                 if (material.baseColorTex != INVALID_TEXTURE_INDEX && material.baseColorTex >= textures->textureCount())
                     throw std::invalid_argument("RT dynamic material texture index is outside bindless table");
         const u32 slots = store.slotCapacity(), materialCount = static_cast<u32>(store.materials().size());
-        const u64 allocationPixels = u64(std::max(p.width, p.allocationWidth)) * std::max(p.height, p.allocationHeight);
+        const auto backing = p.size.backing();
+        const u64 allocationPixels = u64(backing.width) * backing.height;
         if (allocationPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT image exceeds ray index range");
-        const u32 rayCount = raysFor(u64(p.width) * p.height);
+        const u32 rayCount = raysFor(u64(width) * height);
         reserveFrame(f, slots, raysFor(allocationPixels), materialCount);
         prepareMaintenance();
         // The descriptor count follows logical slots (masked holes included),
@@ -611,17 +613,17 @@ struct AccelerationStructures::Impl {
         std::memcpy(f.params->contents(), &params, sizeof(params));
         std::memcpy(f.meshTable->contents(), meshTable.data(), meshTable.size() * sizeof(GPURtMesh));
         GPURtProbeParams probe{};
-        const auto inverse = glm::inverse(glm::make_mat4(p.constants.viewProjection));
+        const auto inverse = glm::inverse(glm::make_mat4(constants.viewProjection));
         std::memcpy(probe.inverseViewProjection, glm::value_ptr(inverse), sizeof(probe.inverseViewProjection));
-        std::memcpy(probe.cameraPosition, p.constants.cameraPosition, sizeof(probe.cameraPosition));
+        std::memcpy(probe.cameraPosition, constants.cameraPosition, sizeof(probe.cameraPosition));
         // Fixed directional light makes the probe corpus stable across benches.
         const glm::vec3 light = glm::normalize(glm::vec3(-0.4f, 1.0f, 0.3f));
         probe.lightDirection[0] = light.x; probe.lightDirection[1] = light.y; probe.lightDirection[2] = light.z;
         probe.lightDirection[3] = selectedProbe == RT_PROBE_AO ? 0.5f : 1e30f;
-        probe.width = p.width; probe.height = p.height; probe.rayCount = rayCount; probe.probeType = selectedProbe;
+        probe.width = width; probe.height = height; probe.rayCount = rayCount; probe.probeType = selectedProbe;
         probe.slotCount = slots; probe.meshCount = static_cast<u32>(meshTable.size());
         probe.frameIndex = static_cast<u32>(p.index);
-        probe.flags = 1u | ((p.constants.debugMode % 3u) << 1u) | (sampled ? 8u : 0u);
+        probe.flags = 1u | ((constants.debugMode % 3u) << 1u) | (sampled ? 8u : 0u);
         std::memcpy(f.probe->contents(), &probe, sizeof(probe));
         f.tables[ClearInstances]->setAddress(f.counters->gpuAddress(), 0);
         f.tables[ClearPrimary]->setAddress(f.primaryCounters->gpuAddress(), 0);
@@ -655,7 +657,7 @@ struct AccelerationStructures::Impl {
         auto hash = [&](u64 v) { signature ^= v; signature *= 1099511628211ull; };
         hash(slots); hash(f.rayCapacity); hash(materialCount);
         hash(vertexUpload ? vertexUpload.buffer->length() : 0);
-        if (debugView) { hash(p.width); hash(p.height); }
+        if (debugView) { hash(width); hash(height); }
         for (const auto& job : maintenance) { hash(job.mesh); hash(static_cast<u32>(job.kind)); }
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
     }
@@ -913,7 +915,7 @@ struct AccelerationStructures::Impl {
                 b.read(meshTableRef, Usage::ShaderRead, StageDispatch);
                 b.read(vertexRef, Usage::ShaderRead, StageDispatch);
                 b.read(indexRef, Usage::ShaderRead, StageDispatch);
-                debugTexture = b.createTexture("RT debug linear color", {Format::RGBA16Float, frame.width, frame.height});
+                debugTexture = b.createTexture("RT debug linear color", {Format::RGBA16Float, frame.size.render.width, frame.size.render.height});
                 debugTexture = b.write(debugTexture, Usage::ShaderWrite, StageDispatch);
                 b.setProfileShaders("rt_debug_view");
             },
@@ -980,7 +982,9 @@ void AccelerationStructures::loadScene(const GpuScene& scene, const SceneStore& 
     impl_->load(scene, store, textures);
 }
 void AccelerationStructures::clear() { impl_->clear(); }
-void AccelerationStructures::prepareFrame(const SceneStore& store, const FrameParams& params) { impl_->prepare(store, params); }
+void AccelerationStructures::prepareFrame(const SceneStore& store, const FrameParams& params, const FrameConstants& constants) {
+    impl_->prepare(store, params, constants);
+}
 void AccelerationStructures::addPassesToGraph(rg::RenderGraph& graph) { impl_->addPasses(graph); }
 rg::TextureRef AccelerationStructures::addDebugPresent(rg::RenderGraph& graph, rg::TextureRef target, rg::Format format) {
     return impl_->addPresent(graph, target, format);

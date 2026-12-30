@@ -1,4 +1,5 @@
 #include "platform/metal/visibility_renderer.h"
+#include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
@@ -54,7 +55,10 @@ VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, const 
                                        const LaunchOptions& o)
     : context_(c), pipelines_(p), scene_(s), mesh_(m), binning_(o.materialBinning && !o.tileResolve && !o.adaptiveShading),
       forceAllLobes_(o.resolveFeaturesAll), dropLobes_(o.debugClassDropLobes), classBudget_(o.debugClassBudget),
-      lighting_(opaqueLightingReceivers(o)), tileResolve_(o.tileResolve), adaptive_(o.adaptiveShading), checks_(o.debugVisibility) {
+      lighting_(opaqueLightingReceivers(o)), tileResolve_(o.tileResolve), adaptive_(o.adaptiveShading), checks_(o.debugVisibility),
+      debugFlags_((o.debugMotionCorrupt ? 1u : 0u) | (o.debugGuideCorrupt ? 2u : 0u) |
+                  (o.debugAdaptiveNoHistory ? 4u : 0u) | (o.debugHistoryCorrupt ? 8u : 0u)),
+      overflowOpaque_(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) {
     if (tileResolve_ && adaptive_)
         throw std::invalid_argument("Tile and adaptive shading are separate experiments");
     if (lighting_) {
@@ -195,8 +199,8 @@ VisibilityRenderer::~VisibilityRenderer() {
 }
 void VisibilityRenderer::prepareFrame(const Frame& frame, const SceneStore& store, const GPUTemporalParams& temporal,
                                       const FrameConstants& constants, std::span<const GPULight> lights) {
-    const u32 width = frame.width, height = frame.height;
-    const u32 outputWidth = frame.backingWidth, outputHeight = frame.backingHeight;
+    const auto [width, height] = frame.size.render;
+    const auto [outputWidth, outputHeight] = frame.size.backing();
     temporal_ = temporal;
     constants_ = constants;
     defaultTextures_ = frame.defaultTextures;
@@ -227,9 +231,10 @@ void VisibilityRenderer::prepareFrame(const Frame& frame, const SceneStore& stor
     if (!previousInstances_[view_])
         previousInstances_[view_] = context_.memory().newBuffer(
             poseCapacity_, MTL::ResourceStorageModePrivate, MemoryCategory::Other, "Previous instance poses per view");
-    GPUTemporalParams uploaded = temporal;
-    uploaded.materialExtensions = constants.materialExtensions;
-    temporalAddress_ = lighting::upload(context_, uploaded);
+    temporal_.debugFlags = debugFlags_;
+    temporal_.materialExtensions = constants.materialExtensions;
+    temporal_.overflowSkipBits = overflowOpaque_ ? 0u : mesh_.transparentFrameBits();
+    temporalAddress_ = lighting::upload(context_, temporal_);
     // F15.1: with material features every shading pipeline is the one specialised by the scene's
     // feature union (the all-lobes reference while it compiles); union 0 keeps today's handles.
     // Ticket 17: a scene with volumetric subsurface also sets SSS_OUTPUT (constant 23) on the compute resolve and the overflow fallback
@@ -403,17 +408,19 @@ void VisibilityRenderer::prepareSubsurface(const Frame& frame, const SceneStore&
 
     // The raster projection contains jitter. Diffusion and the walk use the unjittered camera.
     const auto projection = glm::make_mat4(temporal_.currentViewProjection) * glm::inverse(glm::make_mat4(constants_.view));
-    const GPUSubsurfaceParams sp{frame.width, frame.height, frame.backingWidth, frame.backingHeight, frame.nearPlane,
+    const auto [width, height] = frame.size.render;
+    const auto [outputWidth, outputHeight] = frame.size.backing();
+    const GPUSubsurfaceParams sp{width, height, outputWidth, outputHeight, frame.nearPlane,
                                  1.0f / projection[0][0], 1.0f / projection[1][1], 0};
     sssParamsAddress_ = lighting::upload(context_, sp);
     if (!(walk_ && accumulate_)) histories_.drop(view_);
     if (!walk_) return;
 
     GPUSubsurfaceWalkParams wp{};
-    wp.width = frame.width;
-    wp.height = frame.height;
-    wp.outputWidth = frame.backingWidth;
-    wp.outputHeight = frame.backingHeight;
+    wp.width = width;
+    wp.height = height;
+    wp.outputWidth = outputWidth;
+    wp.outputHeight = outputHeight;
     wp.tanHalfFovX = sp.tanHalfFovX;
     wp.tanHalfFovY = sp.tanHalfFovY;
     wp.slotCount = store.slotCapacity();
@@ -428,14 +435,14 @@ void VisibilityRenderer::prepareSubsurface(const Frame& frame, const SceneStore&
     walkTableAddress_ = lighting::upload(context_, kSubsurfaceTableData);
     if (!accumulate_) return;
 
-    history_ = histories_.begin(view_, frame.backingWidth, frame.backingHeight, subsurfaceLightsSignature(lights),
+    history_ = histories_.begin(view_, outputWidth, outputHeight, subsurfaceLightsSignature(lights),
                                 temporal_.historyValid);
     if (history_.allocate) {
         for (u32 i : {history_.previous, history_.current}) {
             for (auto** t : {&histTerm_[i], &histGain_[i]}) {
                 context_.memory().release(*t, MemoryCategory::Other);
-                auto* d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, frame.backingWidth,
-                                                                     frame.backingHeight, false);
+                auto* d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, outputWidth,
+                                                                     outputHeight, false);
                 d->setStorageMode(MTL::StorageModePrivate);
                 d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
                 *t = context_.memory().newTexture(d, MemoryCategory::Other, "Subsurface walk accumulation history");
@@ -444,10 +451,10 @@ void VisibilityRenderer::prepareSubsurface(const Frame& frame, const SceneStore&
         }
     }
     GPUSubsurfaceAccumParams ap{};
-    ap.width = frame.width;
-    ap.height = frame.height;
-    ap.outputWidth = frame.backingWidth;
-    ap.outputHeight = frame.backingHeight;
+    ap.width = width;
+    ap.height = height;
+    ap.outputWidth = outputWidth;
+    ap.outputHeight = outputHeight;
     ap.flags = (history_.reset ? SSS_ACCUM_RESET : 0u) | (accumNoReject_ ? SSS_ACCUM_NO_REJECT : 0u);
     ap.window = accumWindow_;
     ap.maxCount = accumMaxCount_;
@@ -905,12 +912,19 @@ void VisibilityRenderer::addPoseSnapshot(rg::RenderGraph &graph) {
             scene_.countCommands(1);
         });
 }
-std::array<u32, 2> VisibilityRenderer::adaptiveStats() const {
-    if (!adaptive_)
-        return {};
-    const auto *args = static_cast<const u32 *>(frames_[slot_].args->contents());
-    return {args[12], args[13]};
+void VisibilityRenderer::fillReport(RenderingReport& r) const {
+    r.binnedFrames = binnedFrames_;
+    r.genericFrames = genericFrames_;
+    r.featureBinnedFrames = featureBinnedFrames_;
+    r.classBins = classTable_.count;
+    r.classOverflow = classTable_.overflowClasses;
+    r.guideChecks = checksCount_;
+    r.guideFailures = checkFailures_;
+    const auto* args = adaptive_ ? static_cast<const u32*>(frames_[slot_].args->contents()) : nullptr;
+    r.shadedPixels = args ? args[12] : 0;
+    r.reusedPixels = args ? args[13] : 0;
 }
+
 rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::TextureRef drawable) {
     using namespace rg;
     const TextureRef presentedColor = color();

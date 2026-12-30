@@ -3,6 +3,7 @@
 #include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_size.h"
 #include "renderer/rt_proxy.h"
 #include "rendergraph/render_graph.h"
 
@@ -29,8 +30,7 @@ public:
     struct FrameParams {
         u32 slot = 0;
         u64 index = 0;
-        u32 width = 0, height = 0, allocationWidth = 0, allocationHeight = 0;
-        FrameConstants constants{};
+        RenderSize size{};
     };
     // Borrowed resources for the completed CPU frame slot. A consumer owns its
     // own PSO-relative IFT; diagnostic tables are deliberately not exposed.
@@ -63,7 +63,7 @@ public:
     // loading time only; initial BLAS build uses independent scratch ranges.
     void loadScene(const GpuScene&, const SceneStore&, MetalTextureManager&);
     void clear(); // Caller is between frames; waits idle before dropping scene.
-    void prepareFrame(const SceneStore&, const FrameParams&);
+    void prepareFrame(const SceneStore&, const FrameParams&, const FrameConstants&);
     void addPassesToGraph(rg::RenderGraph&);
     rg::TextureRef addDebugPresent(rg::RenderGraph&, rg::TextureRef target, rg::Format format);
     void bindResources(MetalGraphExecutor&);

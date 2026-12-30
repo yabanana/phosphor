@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_scene_buffers.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_size.h"
 #include "renderer/render_modes.h"
 #include "rendergraph/render_graph.h"
 
@@ -54,13 +55,12 @@ class ForwardFrameInputs;
 class SceneRenderer {
 public:
     struct FrameParams {
-        u32         slot   = 0;     // frame slot (per-frame buffers)
-        u32         width  = 0;
-        u32         height = 0;
-        GpuDrivenMode mode = GpuDrivenMode::Off;
-        GPUCullParams cull{};       // planes etc. (slotCount filled here)
-        const float* motionSinCos = nullptr; // SCENE_MOTION_CLASSES * 2 values
-        SceneCorruption corrupt = SceneCorruption::None; // self-check negative controls (this frame only)
+        u32 slot;
+        RenderSize::Extent render;
+        GpuDrivenMode mode;
+        const GPUCullParams& cull;
+        std::span<const float, SCENE_MOTION_CLASSES * 2> motionSinCos;
+        SceneCorruption corrupt;
     };
 
     SceneRenderer(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options);
@@ -254,7 +254,11 @@ private:
 
     // Frame state (prepareFrame -> encode*).
     const SceneStore* store_ = nullptr;
-    FrameParams       frame_{};
+    struct {
+        u32 slot;
+        RenderSize::Extent render;
+        GpuDrivenMode mode;
+    } frame_{};
     u32               slotCount_   = 0;
     u32               cullGroups_  = 0;
     u32               motionCount_ = 0;
